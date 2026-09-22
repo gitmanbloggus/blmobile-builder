@@ -1,0 +1,16 @@
+# Board-specific tunables for htc-dream (trout). Hardware truth stays in device.yml.
+# Provenance: /home/brewmasters/Projects/full-lenny-on-dream (2.6.29-donut trout tree).
+
+config BL_BOARD_DREAM_ROOT
+	string "Dream SD root device"
+	default "/dev/mmcblk0p3"
+	help
+	  SD layout: p1 FAT32, p2 ext3 spare, p3 ext3 rootfs.
+	  Baked into the kernel via CONFIG_CMDLINE_FORCE.
+
+config BL_BOARD_DREAM_USB_NET
+	bool "USB gadget Ethernet (g_ether, usb0 192.168.0.202)"
+	default y
+	help
+	  Primary networking: g_ether module + usb0.
+	  WiFi (TI wl1251) is future work — see bin/qcom/msm7201a/BLOB.yml.

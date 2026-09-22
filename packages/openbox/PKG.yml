@@ -1,0 +1,18 @@
+name: openbox
+version: 3.6.1
+release: 1
+desc: Openbox window manager (static; no sn/imlib2/svg/session)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: http://openbox.org/dist/openbox/openbox-3.6.1.tar.gz
+sha256: 8b4ac0760018c77c0044fab06a4f0c510ba87eae934d9983b10878483bde7ef7
+depends: [glib, pango, libxml2, libx11, libxext, libxinerama, libxrandr, libxcursor]
+makedepends: []
+build: |
+  export LIBS="-lxcb -lXau -lXdmcp -lpthread -lz -lm"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --disable-nls --disable-startup-notification --disable-imlib2 --disable-librsvg --x-includes="$OVERLAY/usr/include" --x-libraries="$OVERLAY/usr/lib" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  rm -rf "$PKGDIR/usr/share/man" "$PKGDIR/usr/share/doc"
+size_budget_kb: 4096

@@ -1,0 +1,28 @@
+default: gcc-4.9-musl-armv5te
+toolchains:
+  - name: gcc-4.9-musl-armv5te   # ARM9 primary
+    gcc: "4.9.4"
+    libc: musl-1.1.24
+    target: arm-linux-musleabi
+    march: armv5te
+    cflags: "-Os -march=armv5te -mtune=arm926ej-s -msoft-float -marm"
+  - name: gcc-4.9-musl-armv4t    # ARM7TDMI fallback
+    gcc: "4.9.4"
+    libc: musl-1.1.24
+    target: arm-linux-musleabi
+    march: armv4t
+    cflags: "-Os -march=armv4t -msoft-float -marm -mthumb-interwork"
+  - name: gcc-4.3.1-arm-eabi     # htc-dream (trout) kernel only
+    gcc: "4.3.1"
+    libc: none
+    target: arm-eabi
+    march: armv6
+    cflags: "-Os -march=armv6 -mtune=arm1136j-s -msoft-float -marm"
+    source: AOSP platform/prebuilt, branch donut-release, sparse linux-x86/toolchain/arm-eabi-4.3.1
+    note: 32-bit x86 binaries — need IA32 compat or the i386 container. 2.6.29 fails on modern GCC.
+  - name: gcc-4.4-arm-linux-gnueabi  # htc-dream (trout) userland
+    gcc: "4.4"
+    libc: glibc-2.x-armel
+    target: arm-linux-gnueabi
+    march: armv6
+    cflags: "-Os -march=armv6 -msoft-float -marm"

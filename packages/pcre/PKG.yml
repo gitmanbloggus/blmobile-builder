@@ -1,0 +1,17 @@
+name: pcre
+version: 8.45
+release: 1
+desc: Perl-compatible regex, no C++ and no JIT on softfloat ARM (static)
+license: BSD-3-Clause
+arch: [armv4t, armv5te, armv6]
+source: https://downloads.sourceforge.net/project/pcre/pcre/8.45/pcre-8.45.tar.gz
+sha256: 4e6ce03e0336e8b4a3d6c2b70b1c5e18590a5673a98186da90d4f33c23defc09
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-cpp --disable-jit CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+size_budget_kb: 2048

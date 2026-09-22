@@ -1,0 +1,20 @@
+# Build outputs and fetched sources — never commit.
+out/
+packages/repo/
+packages/tar-me/
+packages/.work/
+toolchain/src/
+toolchain/prefix/
+toolchain/build/
+toolchain/host/
+*.img
+*.cpio.gz
+*.tar.gz
+*.tar.bz2
+*.tar.xz
+# Editor/loop leftovers
+*~
+*.swp
+
+# External package manager (symlink, never vendored)
+bpm

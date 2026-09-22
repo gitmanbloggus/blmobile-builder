@@ -1,0 +1,16 @@
+name: bl-xtest
+version: 0.1.0
+release: 1
+desc: Minimal X client to validate Xfbdev (box + text, exits on key)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: local
+sha256: skip
+depends: [libx11]
+makedepends: []
+build: |
+  "$CC" $CFLAGS $LDFLAGS -Os -o bl-xtest bl-xtest.c -lX11 -lxcb -lXau -lXdmcp -lpthread
+  ls -l bl-xtest
+package: |
+  install -Dm755 bl-xtest "$PKGDIR/usr/bin/bl-xtest"
+size_budget_kb: 128

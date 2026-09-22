@@ -1,0 +1,27 @@
+name: e2fsprogs
+version: 1.47.1
+release: 2
+desc: ext2/3/4 filesystem tools + libuuid for fontconfig (static world)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.1/e2fsprogs-1.47.1.tar.xz
+sha256: 5a33dc047fd47284bca4bb10c13cfe7896377ae3d01cb81a05d406025d99e0d1
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-debugfs --disable-imager --disable-resizer --disable-e2initrd-helper --disable-fuse2fs --disable-lto CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  for t in e2fsck mke2fs fsck blkid tune2fs dumpe2fs logsave; do
+    f="$(find . -name "$t" -type f -executable | head -n1)"
+    [ -n "$f" ] && install -Dm755 "$f" "$PKGDIR/sbin/$t"
+  done
+  mkdir -p "$PKGDIR/sbin"
+  ln -sf mke2fs "$PKGDIR/sbin/mkfs.ext2"
+  ln -sf mke2fs "$PKGDIR/sbin/mkfs.ext3"
+  ln -sf mke2fs "$PKGDIR/sbin/mkfs.ext4"
+  make install-libs DESTDIR="$PKGDIR" >/dev/null 2>&1 || true
+  find "$PKGDIR" -name '*.so*' -delete
+  find "$PKGDIR" -name '*.la' -delete
+  true
+size_budget_kb: 4096

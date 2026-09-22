@@ -1,0 +1,16 @@
+name: recordproto
+version: 1.14.2
+release: 1
+desc: X11 protocol headers (recordproto)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/proto/recordproto-1.14.2.tar.bz2
+sha256: a777548d2e92aa259f1528de3c4a36d15e07a4650d0976573a8e2ff5437e7370
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512

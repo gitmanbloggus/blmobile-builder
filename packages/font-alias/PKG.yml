@@ -1,0 +1,17 @@
+name: font-alias
+version: 1.0.4
+release: 1
+desc: Standard font aliases (fixed, etc.)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/font/font-alias-1.0.4.tar.bz2
+sha256: f3111ae8bf2e980f5f56af400e8eefe5fc9f4207f4a412ea79637fd66c945276
+depends: [util-macros, mkfontscale]
+makedepends: [mkfontscale-host]
+build: |
+  command -v mkfontdir >/dev/null || { echo "font-alias: host mkfontdir missing" >&2; exit 1; }
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR" MKFONTDIR=mkfontdir
+size_budget_kb: 256

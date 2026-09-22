@@ -1,0 +1,16 @@
+name: bl-usbnet
+version: 0.1.0
+release: 1
+desc: USB gadget networking hook (g_ether + usb0 for SSH)
+license: MIT
+arch: [any]
+source: local
+sha256: skip
+depends: [busybox]
+makedepends: []
+build: |
+  true
+package: |
+  install -Dm755 20-usbnet.sh "$PKGDIR/etc/rc.local.d/20-usbnet.sh"
+  install -Dm644 interfaces "$PKGDIR/etc/network/interfaces"
+size_budget_kb: 16

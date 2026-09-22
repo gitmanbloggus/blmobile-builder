@@ -1,0 +1,19 @@
+name: fontconfig
+version: 2.13.1
+release: 1
+desc: Font configuration and matching (static, no nls)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://freedesktop.org/software/fontconfig/release/fontconfig-2.13.1.tar.bz2
+sha256: f655dd2a986d7aa97e052261b36aa67b0a64989496361eca8d604e6414006741
+depends: [expat, freetype, gperf, e2fsprogs]
+makedepends: [gperf-host]
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-shared --enable-static --disable-docs --disable-nls CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) SUBDIRS="fontconfig fc-case fc-lang src fc-cache fc-cat fc-conflist fc-list fc-match fc-pattern fc-query fc-scan fc-validate conf.d its"
+package: |
+  make SUBDIRS="fontconfig fc-case fc-lang src fc-cache fc-cat fc-conflist fc-list fc-match fc-pattern fc-query fc-scan fc-validate conf.d its" install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man" "$PKGDIR/etc/fonts/conf.avail" "$PKGDIR/var"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lexpat -lfreetype -lpng16 -lz -luuid|' $(find "$PKGDIR" -name "fontconfig.pc")
+size_budget_kb: 4096

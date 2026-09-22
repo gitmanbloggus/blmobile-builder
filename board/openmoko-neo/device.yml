@@ -1,0 +1,20 @@
+codename: openmoko-neo
+marketing_name: Neo 1973
+soc: s3c2410
+arch: armv5te
+ram_mb: 32
+kernel:
+  ref: s3c24xx-2.6.32
+  defconfig: s3c2410_defconfig
+  cmdline: "console=ttySAC0 mem=32M"
+boot:
+  method: nand-boot
+  base: "0x30008000"
+  pagesize: 512
+partitions:
+  boot: { size_mb: 4 }
+  system: { size_mb: 32 }
+display: { width: 240, height: 320, panel: topoly-td028ttec1 }
+input: [gpio-keys, s3c2410-ts]
+serial: ttySAC0
+blobs: [samsung-s3c2410-fw]

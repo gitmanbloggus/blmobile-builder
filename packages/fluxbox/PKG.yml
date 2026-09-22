@@ -1,0 +1,21 @@
+name: fluxbox
+version: 1.3.7
+release: 1
+desc: Fluxbox window manager (static; no imlib2/xpm)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://sourceforge.net/projects/fluxbox/files/fluxbox/1.3.7/fluxbox-1.3.7.tar.gz
+sha256: c99e2baa06fff1e96342b20415059d12ff1fa2917ade0173c75b2fa570295b9f
+depends: [libx11, libxext, libxft, fontconfig, freetype, libxrender, libxinerama, libxrandr, fribidi]
+makedepends: []
+build: |
+  CXX="${CC%gcc}g++"
+  export LIBS="-lxcb -lXau -lXdmcp -lpthread"
+  export ac_cv_func_malloc_0_nonnull=yes ac_cv_func_realloc_0_nonnull=yes
+  LDFLAGS="$LDFLAGS -static-libstdc++ -static-libgcc"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-nls --disable-imlib2 --disable-xpm --x-includes="$OVERLAY/usr/include" --x-libraries="$OVERLAY/usr/lib" CC="$CC" CXX="$CXX" CXXFLAGS="$CFLAGS" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  rm -rf "$PKGDIR/usr/share/man"
+size_budget_kb: 4096

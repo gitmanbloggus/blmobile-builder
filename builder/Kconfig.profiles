@@ -1,0 +1,78 @@
+menu "Base profile"
+
+choice BL_PROFILE
+	prompt "Base profile"
+	default BL_PROFILE_MINIMAL
+	help
+	  Minimal boots to shell in <= 12 MB RSS. Phone adds
+	  dialer/SMS on top. device.yml blobs + drv modules are
+	  always pulled per-board on top of the profile.
+
+config BL_PROFILE_MINIMAL
+	bool "minimal (busybox + musl + bl-init)"
+	select BL_PKG_BUSYBOX
+	select BL_PKG_MUSL
+	select BL_PKG_BL_INIT
+	select BL_PKG_BL_KEYMAPS
+	select BL_PKG_CA_CERTIFICATES
+
+config BL_PROFILE_PHONE
+	bool "phone (minimal + dialer + sms)"
+	select BL_PKG_BUSYBOX
+	select BL_PKG_MUSL
+	select BL_PKG_BL_INIT
+	select BL_PKG_BL_KEYMAPS
+	select BL_PKG_CA_CERTIFICATES
+	select BL_PKG_BL_DIALER
+	select BL_PKG_BL_SMS
+
+config BL_PROFILE_DESKTOP
+	bool "desktop (phone + Xfbdev + window manager)"
+	select BL_PKG_BUSYBOX
+	select BL_PKG_MUSL
+	select BL_PKG_BL_INIT
+	select BL_PKG_BL_KEYMAPS
+	select BL_PKG_CA_CERTIFICATES
+	select BL_PKG_FONTCONFIG
+	select BL_PKG_XSERVER
+	select BL_PKG_XINIT
+	select BL_PKG_XKBCOMP
+	select BL_PKG_XKEYBOARD_CONFIG
+	select BL_PKG_FONT_MISC_MISC
+	select BL_PKG_FONT_CURSOR_MISC
+	select BL_PKG_FONT_ALIAS
+	select BL_PKG_LIBXINERAMA
+	select BL_PKG_LIBXRANDR
+	select BL_PKG_LIBXCURSOR
+	select BL_PKG_LIBXFT
+	select BL_PKG_LIBGCC
+
+endchoice
+
+choice BL_WM
+	prompt "Window manager (desktop profile)"
+	depends on BL_PROFILE_DESKTOP
+	default BL_WM_MATCHBOX
+	help
+	  Per-board convention (set in configs/<board>[-<variant>]_defconfig):
+	  openbox/fluxbox on >=64MB boards, matchbox below. Overridable here.
+
+config BL_WM_OPENBOX
+	bool "openbox (needs ~64MB+)"
+	select BL_PKG_OPENBOX
+	select BL_PKG_GLIB
+	select BL_PKG_PANGO
+	select BL_PKG_LIBXML2
+
+config BL_WM_MATCHBOX
+	bool "matchbox (fits 32MB)"
+	select BL_PKG_MATCHBOX
+	select BL_PKG_LIBMATCHBOX
+
+config BL_WM_FLUXBOX
+	bool "fluxbox (>=64MB, openbox alternative)"
+	select BL_PKG_FLUXBOX
+
+endchoice
+
+endmenu

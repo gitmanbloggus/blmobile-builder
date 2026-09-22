@@ -1,0 +1,16 @@
+name: bl-fbv
+version: 0.1.0
+release: 1
+desc: Minimal framebuffer image viewer (PNG/JPEG, static)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: local
+sha256: skip
+depends: [libpng, libjpeg, zlib]
+makedepends: []
+build: |
+  "$CC" $CFLAGS $LDFLAGS -Os -static -o bl-fbv bl-fbv.c -lpng -ljpeg -lz -lm
+  ls -l bl-fbv
+package: |
+  install -Dm755 bl-fbv "$PKGDIR/usr/bin/bl-fbv"
+size_budget_kb: 512

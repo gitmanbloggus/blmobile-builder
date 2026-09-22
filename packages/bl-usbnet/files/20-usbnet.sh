@@ -1,0 +1,20 @@
+#!/bin/sh
+# rc.local.d hook from bl-usbnet: USB gadget networking for SSH access.
+# Loads g_ether (stays a module per the 2.6.29 Kconfig-choice note in the
+# trout fragment) and raises usb0 (192.168.0.202, full-lenny convention
+# so existing host scripts keep working). Result to /tmp/usbnet.status.
+if ! modprobe g_ether 2>/dev/null; then
+	echo "usbnet: no g_ether module" > /tmp/usbnet.status
+	exit 0
+fi
+i=0
+while [ "$i" -lt 10 ]; do
+	ip link show usb0 >/dev/null 2>&1 && break
+	sleep 1
+	i=$((i + 1))
+done
+ifup usb0 2>/dev/null || {
+	ip addr add 192.168.0.202/24 dev usb0 2>/dev/null
+	ip link set usb0 up 2>/dev/null
+}
+echo "usbnet: $(ip -o addr show usb0 2>/dev/null | head -n1)" > /tmp/usbnet.status

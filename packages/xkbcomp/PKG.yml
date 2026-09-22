@@ -1,0 +1,16 @@
+name: xkbcomp
+version: 1.4.7
+release: 1
+desc: XKB keymap compiler (runs on target at X startup)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/app/xkbcomp-1.4.7.tar.xz
+sha256: 0a288114e5f44e31987042c79aecff1ffad53a8154b8ec971c24a69a80f81f77
+depends: [libxkbfile, libx11]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 1024

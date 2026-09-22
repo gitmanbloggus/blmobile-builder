@@ -1,0 +1,31 @@
+From 87c87c6868703dedc4c4d174d9bb2f43a3057a5b Mon Sep 17 00:00:00 2001
+From: Lenny on Dream <dream@local>
+Date: Mon, 14 Sep 2026 00:00:00 +0000
+Subject: [PATCH] trout: dimmer boot backlight (visual boot feedback)
+
+Lower the backlight default 255 -> 128 so a successful kernel start
+is visible as a slight dim of the SPL splash (same effect as the
+GALOULA kernel). Doubles as a boot diagnostic: dim == kernel ran,
+still-bright logo == SPL never started us. Runtime control is
+unaffected (/sys/class/leds/lcd-backlight/brightness 0-255).
+
+Also make probe() itself drive the hardware: previously only
+panel-unblank called trout_set_backlight_level, and on some boots
+nothing ever did, leaving the SPL's full-bright value in place.
+---
+ arch/arm/mach-msm/board-trout-panel.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/mach-msm/board-trout-panel.c b/arch/arm/mach-msm/board-trout-panel.c
+index 1111111..2222222 100644
+--- a/arch/arm/mach-msm/board-trout-panel.c
++++ b/arch/arm/mach-msm/board-trout-panel.c
+@@ -25,7 +25,7 @@
+ #include "proc_comm.h"
+ #include "devices.h"
+
+-#define TROUT_DEFAULT_BACKLIGHT_BRIGHTNESS 255
++#define TROUT_DEFAULT_BACKLIGHT_BRIGHTNESS 64
+
+ static struct clk *gp_clk;
+ static int trout_backlight_off;

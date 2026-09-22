@@ -1,0 +1,17 @@
+name: bdftopcf
+version: 1.1
+release: 1
+desc: BDF to PCF font compiler (HOST tool for font packages)
+license: MIT
+arch: [any]
+host: true
+source: https://www.x.org/releases/individual/app/bdftopcf-1.1.tar.bz2
+sha256: 4b4df05fc53f1e98993638d6f7e178d95b31745c4568cee407e167491fd311a2
+depends: []
+makedepends: []
+build: |
+  ./configure --prefix=/usr
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 256

@@ -1,0 +1,18 @@
+name: matchbox
+version: 1.2
+release: 1
+desc: Matchbox stacking window manager for small screens (static)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: http://archive.debian.org/debian/pool/main/m/matchbox-window-manager/matchbox-window-manager_1.2.orig.tar.gz
+sha256: 9bb7dfab1576eb7d2ed9e49101a29afd109ff3df48358503f8d788ba906e6797
+depends: [libmatchbox, libx11, libxext]
+makedepends: []
+build: |
+  export LIBS="-lxcb -lXau -lXdmcp -lpthread"
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  rm -rf "$PKGDIR/usr/share/man"
+size_budget_kb: 1024

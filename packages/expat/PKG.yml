@@ -1,0 +1,18 @@
+name: expat
+version: 2.4.9
+release: 1
+desc: XML stream parser for fontconfig (static)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://github.com/libexpat/libexpat/releases/download/R_2_4_9/expat-2.4.9.tar.bz2
+sha256: 7f44d1469b110773a94b0d5abeeeffaef79f8bd6406b07e52394bcf48126437a
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --without-docbook CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man"
+size_budget_kb: 1024

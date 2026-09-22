@@ -1,0 +1,7 @@
+name: qcom-msm7201a-fw
+files: [amss.mbn]
+origin: stock HTC Dream radio 2.22.19.26I (SPL 1.33.2005; both fixed, kernel adapts)
+sha256: { amss.mbn: TBD-extract-from-device }
+license: proprietary-redist-extract-only
+boards: [htc-dream]
+note: TI wl1251 WiFi firmware/calibration deferred — per-device NVS, extract-only at bring-up (compat backport or HTC tiwlan TBD).

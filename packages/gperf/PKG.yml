@@ -1,0 +1,17 @@
+name: gperf
+version: 3.1
+release: 1
+desc: Perfect hash generator (HOST tool for fontconfig)
+license: GPL-3.0
+arch: [any]
+host: true
+source: https://ftp.gnu.org/gnu/gperf/gperf-3.1.tar.gz
+sha256: 588546b945bba4b70b6a3a616e80b4ab466e3f33024a352fc2198112cdbb3ae2
+depends: []
+makedepends: []
+build: |
+  ./configure --prefix=/usr
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 1024

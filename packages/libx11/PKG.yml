@@ -1,0 +1,20 @@
+name: libx11
+version: 1.8.9
+release: 1
+desc: X11 client library (static)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/lib/libX11-1.8.9.tar.gz
+sha256: 57ca5f07d263788ad661a86f4139412e8b699662e6b60c20f1f028c25a935e48
+depends: [util-macros, xproto, kbproto, xextproto, inputproto, xtrans, libxcb, xf86bigfontproto]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --without-xmlto --without-fop --disable-malloc0returnsnull CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  # static-only world: flatten transitive deps into Libs
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lxcb -lXau -lXdmcp -lpthread|' $(find "$PKGDIR" -name "*.pc")
+  find "$PKGDIR" -name '*.la' -delete
+size_budget_kb: 1024

@@ -1,0 +1,22 @@
+name: glib
+version: 2.56.4
+release: 1
+desc: GLib core (static, last autotools release; no fam/selinux/mount)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/glib/2.56/glib-2.56.4.tar.xz
+sha256: 27f703d125efb07f8a743666b580df0b4095c59fc8750e8890132c91d437504c
+depends: [libffi, pcre, zlib]
+makedepends: []
+build: |
+  printf '%s\n' 'glib_cv_stack_grows=yes' 'glib_cv_uscore=no' 'ac_cv_func_posix_getpwuid_r=yes' 'ac_cv_func_posix_getgrgid_r=yes' > arm.cache
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-debug --disable-man --disable-gtk-doc --disable-fam --disable-selinux --disable-libmount --with-pcre=system --cache-file="$PWD/arm.cache" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  mkdir -p pycompat
+  printf '%s\n' 'import importlib.util as _u' 'def cache_from_source(path, debug_override=None):' '    return _u.cache_from_source(path) if debug_override is None else _u.cache_from_source(path, debug_override)' > pycompat/imp.py
+  PYTHONPATH="$PWD/pycompat" make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man" "$PKGDIR/usr/share/gtk-doc"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lpcre -lffi -lpthread|' $(find "$PKGDIR" -name "glib-2.0.pc" -o -name "gobject-2.0.pc" -o -name "gmodule-2.0.pc" -o -name "gio-2.0.pc" -o -name "gthread-2.0.pc")
+size_budget_kb: 8192

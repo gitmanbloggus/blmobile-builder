@@ -1,0 +1,54 @@
+mainmenu "Balloon Linux Mobile Builder"
+
+comment "Hardware truth lives in board/<codename>/device.yml. Kconfig only selects what to build."
+
+config BL_BOARD
+	string "Target board codename"
+	default "openmoko-neo"
+	help
+	  Must match a directory in board/<codename>/ with a
+	  device.yml. Example: openmoko-neo, calypso-c115.
+	  Set via: make defconfig BOARD=<codename>
+
+config BL_KERNEL_REF
+	string "Downstream kernel ref id"
+	default "s3c24xx-2.6.32"
+	help
+	  Must match an id in toolchain/kernel-refs.yml.
+	  The kernel tree is also the source of the Kconfig
+	  frontend (scripts/kconfig/conf, mconf). See
+	  builder/scripts/kconfig-find.sh and KERNEL_SRC=.
+
+source "builder/Kconfig.profiles"
+source "builder/Kconfig.packages"
+
+comment "Board-specific options (sourced if the board provides them)"
+# Each board may ship board/<codename>/Kconfig. It is sourced
+# by the generated Kconfig.board file (see builder/Makefile).
+# Do not edit the generated file.
+try_source "builder/Kconfig.board"
+
+config BL_ROOTFS_MB
+	int "Rootfs size cap (MB)"
+	range 16 128
+	default 32
+	help
+	  Enforced by mkrootfs.sh. 32 MB NAND budget keeps
+	  images bootable on 32 MB RAM targets.
+
+config BL_INITRAMFS_MB
+	int "Initramfs size cap (MB)"
+	range 2 16
+	default 8
+
+config BL_BOOT_IMG
+	bool "Build boot.img (mkbootimg)"
+	default y
+
+config BL_SD_IMG
+	bool "Build raw sd-img"
+	default n
+
+config BL_REPRODUCIBLE
+	bool "Reproducible build (SOURCE_DATE_EPOCH + SHA256SUMS)"
+	default y

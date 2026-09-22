@@ -1,0 +1,16 @@
+name: xproto
+version: 7.0.31
+release: 1
+desc: X11 protocol headers (xproto)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/proto/xproto-7.0.31.tar.bz2
+sha256: c6f9747da0bd3a95f86b17fb8dd5e717c8f3ab7f0ece3ba1b247899ec1ef7747
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512

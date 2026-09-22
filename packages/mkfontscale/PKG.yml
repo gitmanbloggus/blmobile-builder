@@ -1,0 +1,19 @@
+name: mkfontscale
+version: 1.2.3
+release: 1
+desc: Font scale/dir generator incl. mkfontdir (HOST tool; bitmaps need no freetype)
+license: MIT
+arch: [any]
+host: true
+source: https://www.x.org/releases/individual/app/mkfontscale-1.2.3.tar.xz
+sha256: 2921cdc344f1acee04bcd6ea1e29565c1308263006e134a9ee38cf9c9d6fe75e
+depends: []
+makedepends: []
+build: |
+  ./configure --prefix=/usr
+  export CFLAGS="-O2 $(freetype-config --cflags)"
+  export LDFLAGS="$(freetype-config --libs)"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 256

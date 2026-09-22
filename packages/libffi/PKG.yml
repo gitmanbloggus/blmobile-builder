@@ -1,0 +1,17 @@
+name: libffi
+version: 3.4.4
+release: 1
+desc: Foreign function interface (static, for glib)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://github.com/libffi/libffi/releases/download/v3.4.4/libffi-3.4.4.tar.gz
+sha256: d66c56ad259a82cf2a9dfc408b32bf5da52371500b84745f7fb8b645712df676
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-docs CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+size_budget_kb: 1024

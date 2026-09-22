@@ -1,0 +1,19 @@
+name: font-misc-misc
+version: 1.1.2
+release: 1
+desc: Core bitmap fonts incl. fixed 6x13 (needs host bdftopcf/mkfontscale)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/font/font-misc-misc-1.1.2.tar.bz2
+sha256: b8e77940e4e1769dc47ef1805918d8c9be37c708735832a07204258bacc11794
+depends: [util-macros, bdftopcf, mkfontscale, font-util]
+makedepends: [bdftopcf-host, mkfontscale-host]
+build: |
+  export BDFTOPCF=bdftopcf MKFONTSCALE=mkfontscale MKFONTDIR=mkfontdir
+  export PKG_CONFIG_PATH="$BLROOT/toolchain/host/usr/lib/pkgconfig:$BLROOT/toolchain/host/usr/share/pkgconfig:$PKG_CONFIG_PATH"
+  command -v bdftopcf mkfontscale mkfontdir ucs2any >/dev/null || { echo "font-misc-misc: host font tools missing" >&2; exit 1; }
+  ./configure --host=arm-linux-musleabi --prefix=/usr --with-fontdir=/usr/share/fonts/misc CC="$CC"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) UTIL_DIR="$BLROOT/toolchain/host/usr/share/fonts/X11/util"
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 4096

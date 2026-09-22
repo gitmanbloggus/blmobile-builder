@@ -1,0 +1,16 @@
+name: xinit
+version: 1.4.3
+release: 1
+desc: X session starter (xinit/startx)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/app/xinit-1.4.3.tar.xz
+sha256: 86409f21a6a31148d2c1c17bf5f2d904eb5ef455f9dc67c49fbd0c10ab18fd5a
+depends: [libx11]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 256

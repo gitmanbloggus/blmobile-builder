@@ -1,0 +1,39 @@
+diff --git a/drivers/usb/gadget/Kconfig b/drivers/usb/gadget/Kconfig
+index 96e0d89d..6d337888 100644
+--- a/drivers/usb/gadget/Kconfig
++++ b/drivers/usb/gadget/Kconfig
+@@ -717,14 +717,6 @@ config USB_G_PRINTER
+ 	  For more information, see Documentation/usb/gadget_printer.txt
+ 	  which includes sample code for accessing the device file.
+ 
+-config USB_ANDROID
+-	tristate "Android Gadget"
+-	help
+-	  The Android gadget provides mass storage and adb transport.
+-
+-	  Say "y" to link the driver statically, or "m" to build a
+-	  dynamically linked module called "g_android".
+-
+ config USB_CDC_COMPOSITE
+ 	tristate "CDC Composite Device (Ethernet and ACM)"
+ 	depends on NET
+@@ -746,4 +738,19 @@ config USB_CDC_COMPOSITE
+ 
+ endchoice
+ 
++# Standalone (outside the exclusive gadget-driver choice): on trout we
++# run CONFIG_USB_ETH=y (Lenny usb0 pipeline) together with
++# CONFIG_USB_ANDROID=m (kexec first-stage adb). Runtime-safe: the single
++# MSM72K UDC binds whichever driver registers; the two never coexist
++# (g_android.ko only exists in the first-stage ramdisk, g_ether is
++# built in and never loads there).
++config USB_ANDROID
++	tristate "Android Gadget (standalone, trout)"
++	depends on USB_GADGET
++	help
++	  The Android gadget provides mass storage and adb transport.
++
++	  Say "y" to link the driver statically, or "m" to build a
++	  dynamically linked module called "g_android".
++
+ endif # USB_GADGET

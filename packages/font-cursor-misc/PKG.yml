@@ -1,0 +1,18 @@
+name: font-cursor-misc
+version: 1.0.3
+release: 1
+desc: Cursor bitmap fonts (needs host bdftopcf/mkfontscale)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/font/font-cursor-misc-1.0.3.tar.bz2
+sha256: 17363eb35eece2e08144da5f060c70103b59d0972b4f4d77fd84c9a7a2dba635
+depends: [util-macros, bdftopcf, mkfontscale]
+makedepends: [bdftopcf-host, mkfontscale-host]
+build: |
+  export BDFTOPCF=bdftopcf MKFONTSCALE=mkfontscale MKFONTDIR=mkfontdir
+  command -v bdftopcf mkfontscale mkfontdir >/dev/null || { echo "font-cursor-misc: host font tools missing" >&2; exit 1; }
+  ./configure --host=arm-linux-musleabi --prefix=/usr --with-fontdir=/usr/share/fonts/cursor CC="$CC"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 256

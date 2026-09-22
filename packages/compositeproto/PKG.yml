@@ -1,0 +1,16 @@
+name: compositeproto
+version: 0.4.2
+release: 1
+desc: X11 protocol headers (compositeproto)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/proto/compositeproto-0.4.2.tar.bz2
+sha256: 049359f0be0b2b984a8149c966dd04e8c58e6eade2a4a309cf1126635ccd0cfc
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512

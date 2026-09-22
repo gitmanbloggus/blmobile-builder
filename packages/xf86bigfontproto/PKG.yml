@@ -1,0 +1,16 @@
+name: xf86bigfontproto
+version: 1.2.0
+release: 1
+desc: X11 protocol headers (xf86bigfontproto)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/proto/xf86bigfontproto-1.2.0.tar.bz2
+sha256: ba9220e2c4475f5ed2ddaa7287426b30089e4d29bd58d35fad57ba5ea43e1648
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512

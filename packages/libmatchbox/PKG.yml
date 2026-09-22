@@ -1,0 +1,17 @@
+name: libmatchbox
+version: 1.9
+release: 1
+desc: Matchbox toolkit library (static)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: http://archive.debian.org/debian/pool/main/libm/libmatchbox/libmatchbox_1.9.orig.tar.gz
+sha256: f7054f93c57ba6b758d0e4f47d4d2dd96a7fe487e1157eb70a4d642910275aea
+depends: [libx11, libxext, libxft, libjpeg, libpng]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+size_budget_kb: 1024

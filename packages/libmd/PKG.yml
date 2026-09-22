@@ -1,0 +1,17 @@
+name: libmd
+version: 1.1.0
+release: 1
+desc: BSD message digest functions incl. SHA1 (xserver backend) (static)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://libbsd.freedesktop.org/releases/libmd-1.1.0.tar.xz
+sha256: 1bd6aa42275313af3141c7cf2e5b964e8b1fd488025caf2f971f43b00776b332
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static  CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+size_budget_kb: 1024

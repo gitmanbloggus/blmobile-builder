@@ -1,0 +1,9 @@
+name: trout-panel
+type: patch-series
+kernels: [2.6.29]
+boards: [htc-dream]
+config: CONFIG_FB_MSM_MDP22=y
+build: {}
+ram_cost_kb: 0
+provenance: full-lenny-on-dream kernel/patches/trout-backlight-probe-apply.patch, trout-dim-default.patch
+note: Backlight probe fix + dim default (brightness 255). fbcon rotation stays OFF — enabling it hangs MDP22 console init on trout.

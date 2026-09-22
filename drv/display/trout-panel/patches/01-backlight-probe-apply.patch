@@ -1,0 +1,20 @@
+From 87c87c6868703dedc4c4d174d9bb2f43a3057a5b Mon Sep 17 00:00:00 2001
+From: Lenny on Dream <dream@local>
+Date: Mon, 14 Sep 2026 00:00:00 +0000
+Subject: [PATCH] trout: apply backlight level at probe time
+
+Probe() registered the LED classdev but never drove the hardware;
+only panel-unblank did, which evidently does not always run at boot.
+Apply the default level in probe too (idempotent with unblank).
+
+diff --git a/arch/arm/mach-msm/board-trout-panel.c b/arch/arm/mach-msm/board-trout-panel.c
+@@ -519,5 +519,9 @@ static struct led_classdev trout_backlight_led = {
+ static int trout_backlight_probe(struct platform_device *pdev)
+ {
+ 	led_classdev_register(&pdev->dev, &trout_backlight_led);
++	mutex_lock(&trout_backlight_lock);
++	trout_set_backlight_level(trout_backlight_brightness);
++	trout_backlight_off = 0;
++	mutex_unlock(&trout_backlight_lock);
+ 	return 0;
+ }

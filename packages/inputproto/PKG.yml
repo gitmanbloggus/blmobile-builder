@@ -1,0 +1,16 @@
+name: inputproto
+version: 2.3.2
+release: 1
+desc: X11 protocol headers (inputproto)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/proto/inputproto-2.3.2.tar.bz2
+sha256: 893a6af55733262058a27b38eeb1edc733669f01d404e8581b167f03c03ef31d
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512

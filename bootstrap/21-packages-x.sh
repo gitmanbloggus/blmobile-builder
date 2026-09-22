@@ -1,0 +1,429 @@
+#!/bin/sh
+# bootstrap/21-packages-x.sh — protos, X libs, host font tools, fonts,
+# xserver, xinit, bl-xtest. Usage: sh bootstrap/21-packages-x.sh [BLROOT]
+set -eu
+here="$(dirname "$0")"
+root="${1:-$(cd "$here/.." && pwd)}"
+P="$root/packages"
+
+# --- 16 protos + 2 xf86 protos (identical shape, pinned hashes) ---
+genproto() { # name version sha ext
+n="$1"; v="$2"; s="$3"; e="$4"; mkdir -p "$P/$n"
+cat > "$P/$n/PKG.yml" <<EOF
+name: $n
+version: $v
+release: 1
+desc: X11 protocol headers ($n)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/proto/$n-$v.tar.$e
+sha256: $s
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="\$CC"
+  make
+package: |
+  make install DESTDIR="\$PKGDIR"
+size_budget_kb: 512
+EOF
+}
+genproto xproto 7.0.31 c6f9747da0bd3a95f86b17fb8dd5e717c8f3ab7f0ece3ba1b247899ec1ef7747 bz2
+genproto xextproto 7.3.0 f3f4b23ac8db9c3a9e0d8edb591713f3d70ef9c3b175970dd8823dfc92aa5bb0 bz2
+genproto kbproto 1.0.7 f882210b76376e3fa006b11dbd890e56ec0942bc56e65d1249ff4af86f90b857 bz2
+genproto inputproto 2.3.2 893a6af55733262058a27b38eeb1edc733669f01d404e8581b167f03c03ef31d bz2
+genproto renderproto 0.11.1 06735a5b92b20759204e4751ecd6064a2ad8a6246bb65b3078b862a00def2537 bz2
+genproto randrproto 1.5.0 4c675533e79cd730997d232c8894b6692174dce58d3e207021b8f860be498468 bz2
+genproto fixesproto 5.0 ba2f3f31246bdd3f2a0acf8bd3b09ba99cab965c7fb2c2c92b7dc72870e424ce bz2
+genproto damageproto 1.2.1 5c7c112e9b9ea8a9d5b019e5f17d481ae20f766cb7a4648360e7c1b46fc9fc5b bz2
+genproto compositeproto 0.4.2 049359f0be0b2b984a8149c966dd04e8c58e6eade2a4a309cf1126635ccd0cfc bz2
+genproto xineramaproto 1.2.1 977574bb3dc192ecd9c55f59f991ec1dff340be3e31392c95deff423da52485b bz2
+genproto recordproto 1.14.2 a777548d2e92aa259f1528de3c4a36d15e07a4650d0976573a8e2ff5437e7370 bz2
+genproto scrnsaverproto 1.2.2 8bb70a8da164930cceaeb4c74180291660533ad3cc45377b30a795d1b85bcd65 bz2
+genproto resourceproto 1.2.0 3c66003a6bdeb0f70932a9ed3cf57cc554234154378d301e0c5cfa189d8f6818 bz2
+genproto xcmiscproto 1.2.2 b13236869372256c36db79ae39d54214172677fb79e9cdc555dceec80bd9d2df bz2
+genproto bigreqsproto 1.1.2 462116ab44e41d8121bfde947321950370b285a5316612b8fce8334d50751b1e bz2
+genproto fontsproto 2.1.3 259046b0dd9130825c4a4c479ba3591d6d0f17a33f54e294b56478729a6e5ab8 bz2
+genproto xf86bigfontproto 1.2.0 ba9220e2c4475f5ed2ddaa7287426b30089e4d29bd58d35fad57ba5ea43e1648 bz2
+genproto xf86vidmodeproto 2.3.1 45d9499aa7b73203fd6b3505b0259624afed5c16b941bd04fcf123e5de698770 bz2
+echo "protos ok (fixesproto-5.0 is max on x.org; xf86 bigfont/vidmode added along the way)"
+
+# --- X libs (lowercase names; .pc Libs flattened for static world) ---
+genlib() { # dir name version url sha desc extra-depends extra-configure
+d="$1"; n="$2"; v="$3"; u="$4"; s="$5"; desc="$6"; deps="$7"; cfg="$8"
+mkdir -p "$P/$d"
+cat > "$P/$d/PKG.yml" <<EOF
+name: $n
+version: $v
+release: 1
+desc: $desc (static)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: $u
+sha256: $s
+depends: [$deps]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static $cfg CC="\$CC" CFLAGS="\$CFLAGS" LDFLAGS="\$LDFLAGS"
+  make -j\$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="\$PKGDIR"
+  find "\$PKGDIR" -name '*.la' -delete
+size_budget_kb: 1024
+EOF
+}
+genlib xtrans xtrans 1.4.0 https://www.x.org/releases/individual/lib/xtrans-1.4.0.tar.bz2 377c4491593c417946efcd2c7600d1e62639f7a8bbca391887e2c4679807d773 "X transport headers" "" ""
+genlib libxau libxau 1.0.9 https://www.x.org/releases/individual/lib/libXau-1.0.9.tar.bz2 ccf8cbf0dbf676faa2ea0a6d64bcc3b6746064722b606c8c52917ed00dcb73ec "X authorization routines" "xproto" ""
+genlib libxdmcp libxdmcp 1.1.3 https://www.x.org/releases/individual/lib/libXdmcp-1.1.3.tar.bz2 20523b44aaa513e17c009e873ad7bbc301507a3224c232610ce2e099011c6529 "X display manager control protocol" "xproto" ""
+genlib xcb-proto xcb-proto 1.15.2 https://xcb.freedesktop.org/dist/xcb-proto-1.15.2.tar.gz 6b1ed9cd7cf35e37913eeecca37e5b85b14903002942b3e332f321335c27a8eb "XCB protocol descriptions + codegen modules (needs host python3)" "" ""
+genlib libxcb libxcb 1.15 https://www.x.org/releases/individual/lib/libxcb-1.15.tar.gz 1cb65df8543a69ec0555ac696123ee386321dfac1964a3da39976c9a05ad724d "X C binding" "xcb-proto, libxau, libxdmcp" "--disable-devel-docs"
+genlib libx11 libx11 1.8.9 https://www.x.org/releases/individual/lib/libX11-1.8.9.tar.gz 57ca5f07d263788ad661a86f4139412e8b699662e6b60c20f1f028c25a935e48 "X11 client library" "util-macros, xproto, kbproto, xextproto, inputproto, xtrans, libxcb, xf86bigfontproto" "--without-xmlto --without-fop --disable-malloc0returnsnull"
+genlib libxext libxext 1.3.4 https://www.x.org/releases/individual/lib/libXext-1.3.4.tar.bz2 59ad6fcce98deaecc14d39a672cf218ca37aba617c9a0f691cac3bcd28edf82b "X extensions library" "util-macros, xproto, xextproto, libx11" "--disable-malloc0returnsnull"
+genlib libxrender libxrender 0.9.10 https://www.x.org/releases/individual/lib/libXrender-0.9.10.tar.bz2 c06d5979f86e64cabbde57c223938db0b939dff49fdb5a793a1d3d0396650949 "X render extension library" "util-macros, renderproto, libx11" "--disable-malloc0returnsnull"
+genlib pixman pixman 0.40.0 https://www.cairographics.org/releases/pixman-0.40.0.tar.gz 6d200dec3740d9ec4ec8d1180e25779c00bc749f94278c8b9021f5534db223fc "Pixel manipulation library, last autotools release" "" "--disable-arm-neon --disable-arm-simd --disable-gtk"
+genlib freetype freetype 2.13.2 https://download.savannah.gnu.org/releases/freetype/freetype-2.13.2.tar.gz 1ac27e16c134a7f2ccea177faba19801131116fd682efc1f5737037c5db224b5 "Font rasterizer (no harfbuzz/brotli/bzip2)" "zlib, libpng" "--without-harfbuzz --without-brotli --without-bzip2"
+genlib libfontenc libfontenc 1.1.8 https://www.x.org/releases/individual/lib/libfontenc-1.1.8.tar.gz b55039f70959a1b2f02f4ec8db071e5170528d2c9180b30575dccf7510d7fb9f "Font encoding library" "xproto, zlib" ""
+genlib libxfont2 libxfont2 2.0.8 https://www.x.org/releases/individual/lib/libXfont2-2.0.8.tar.gz a53d621b6ceb1dcbd05a0b9bd7f13c34efa40401cd5c05af904035c567a30f18 "X font handling library for the server" "fontsproto, libfontenc, freetype, xtrans" ""
+genlib libxkbfile libxkbfile 1.1.0 https://www.x.org/releases/individual/lib/libxkbfile-1.1.0.tar.bz2 758dbdaa20add2db4902df0b1b7c936564b7376c02a0acd1f2a331bd334b38c7 "XKB file handling for xkbcomp/server" "kbproto, libx11" ""
+genlib libxfixes libxfixes 5.0.3 https://www.x.org/releases/individual/lib/libXfixes-5.0.3.tar.bz2 de1cd33aff226e08cefd0e6759341c2c8e8c9faf8ce9ac6ec38d43e287b22ad6 "Xfixes extension library (matches fixesproto 5.0)" "fixesproto, libx11" ""
+genlib libxshmfence libxshmfence 1.3 https://www.x.org/releases/individual/lib/libxshmfence-1.3.tar.bz2 b884300d26a14961a076fbebc762a39831cb75f92bed5ccf9836345b459220c7 "Shared-memory fences for X sync" "xproto" ""
+genlib libmd libmd 1.1.0 https://libbsd.freedesktop.org/releases/libmd-1.1.0.tar.xz 1bd6aa42275313af3141c7cf2e5b964e8b1fd488025caf2f971f43b00776b332 "BSD message digest functions incl. SHA1 (xserver backend)" "" ""
+genlib libxinerama libxinerama 1.1.4 https://www.x.org/releases/individual/lib/libXinerama-1.1.4.tar.bz2 0008dbd7ecf717e1e507eed1856ab0d9cf946d03201b85d5dcf61489bb02d720 "Xinerama extension library" "xineramaproto, libx11, libxext" ""
+genlib libxrandr libxrandr 1.5.2 https://www.x.org/releases/individual/lib/libXrandr-1.5.2.tar.bz2 8aea0ebe403d62330bb741ed595b53741acf45033d3bda1792f1d4cc3daee023 "RandR extension library" "randrproto, libx11, libxext, libxrender" "--disable-malloc0returnsnull"
+genlib libxcursor libxcursor 1.2.0 https://www.x.org/releases/individual/lib/libXcursor-1.2.0.tar.bz2 3ad3e9f8251094af6fe8cb4afcf63e28df504d46bfa5a5529db74a505d628782 "Cursor management library" "libx11, libxrender, libxfixes" "--disable-malloc0returnsnull"
+genlib libxft libxft 2.3.3 https://www.x.org/releases/individual/lib/libXft-2.3.3.tar.bz2 225c68e616dd29dbb27809e45e9eadf18e4d74c50be43020ef20015274529216 "X FreeType interface library" "freetype, fontconfig, libx11, libxrender" ""
+echo "libs ok (libXfixes 5.0.3 to match fixesproto 5.0; xcb URLs are case/extension-sensitive)"
+
+# --- util-macros (configure-time .pc check in many X packages) ---
+mkdir -p "$P/util-macros"
+cat > "$P/util-macros/PKG.yml" <<'EOF'
+name: util-macros
+version: 1.19.3
+release: 1
+desc: Xorg autoconf macros + version check (build-time)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/util/util-macros-1.19.3.tar.bz2
+sha256: 0f812e6e9d2786ba8f54b960ee563c0663ddbe2434bf24ff193f5feab1f31971
+depends: []
+makedepends: []
+build: |
+  ./configure --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 256
+EOF
+
+# --- .pc Libs flattening (static world: consumers query without
+# --- --static, so Requires.private stays invisible) ---
+python3 - "$P" <<'EOF'
+import sys
+P = sys.argv[1]
+fixes = {
+ 'libxcb':    ['-lXau', '-lXdmcp'],
+ 'libx11':    ['-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
+ 'libxext':   ['-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
+ 'libxrender':['-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
+ 'libxkbfile':['-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
+ 'libxfixes': ['-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
+ 'libxinerama':['-lXext', '-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
+ 'libxrandr': ['-lXext', '-lXrender', '-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
+ 'libxcursor':['-lXfixes', '-lXrender', '-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
+ 'libxft':    ['-lfontconfig', '-lfreetype', '-lexpat', '-lpng16', '-lz', '-luuid', '-lXrender', '-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
+ 'libpng':    ['-lz'],
+ 'freetype':  ['-lpng16', '-lz'],
+ 'libxfont2': ['-lfontenc', '-lfreetype', '-lpng16', '-lz'],
+ 'pixman':    ['-lpthread'],
+}
+for pkg, libs in fixes.items():
+    p = f'{P}/{pkg}/PKG.yml'
+    s = open(p).read()
+    add = ' '.join(libs)
+    old = '  make install DESTDIR="$PKGDIR"'
+    new = ('  make install DESTDIR="$PKGDIR"\n'
+           '  find "$PKGDIR" -name \'*.la\' -delete\n'
+           '  # static-only world: flatten transitive deps into Libs\n'
+           f'  sed -i -e \'s|^Libs: \\(.*\\)$|Libs: \\1 {add}|\' $(find "$PKGDIR" -name "*.pc")')
+    assert old in s, pkg
+    open(p, 'w').write(s.replace(old, new, 1))
+    print('flattened', pkg)
+EOF
+echo ".pc flatten ok"
+
+# --- host font tools (native cc, toolchain/host, skipped from repo) ---
+mkdir -p "$P/bdftopcf" "$P/mkfontscale" "$P/font-util"
+cat > "$P/bdftopcf/PKG.yml" <<'EOF'
+name: bdftopcf
+version: 1.1
+release: 1
+desc: BDF to PCF font compiler (HOST tool for font packages)
+license: MIT
+arch: [any]
+host: true
+source: https://www.x.org/releases/individual/app/bdftopcf-1.1.tar.bz2
+sha256: 4b4df05fc53f1e98993638d6f7e178d95b31745c4568cee407e167491fd311a2
+depends: []
+makedepends: []
+build: |
+  ./configure --prefix=/usr
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 256
+EOF
+cat > "$P/mkfontscale/PKG.yml" <<'EOF'
+name: mkfontscale
+version: 1.2.3
+release: 1
+desc: Font scale/dir generator incl. mkfontdir (HOST tool; bitmaps need no freetype)
+license: MIT
+arch: [any]
+host: true
+source: https://www.x.org/releases/individual/app/mkfontscale-1.2.3.tar.xz
+sha256: 2921cdc344f1acee04bcd6ea1e29565c1308263006e134a9ee38cf9c9d6fe75e
+depends: []
+makedepends: []
+build: |
+  ./configure --prefix=/usr
+  export CFLAGS="-O2 $(freetype-config --cflags)"
+  export LDFLAGS="$(freetype-config --libs)"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 256
+EOF
+cat > "$P/font-util/PKG.yml" <<'EOF'
+name: font-util
+version: 1.3.2
+release: 1
+desc: ucs2any + maps for bitmap font builds (HOST tool)
+license: MIT
+arch: [any]
+host: true
+source: https://www.x.org/releases/individual/font/font-util-1.3.2.tar.bz2
+sha256: 3ad880444123ac06a7238546fa38a2a6ad7f7e0cc3614de7e103863616522282
+depends: []
+makedepends: []
+build: |
+  ./configure --prefix=/usr
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512
+EOF
+echo "host tools ok"
+
+# --- xserver 1.19.6 (KDrive Xfbdev only) ---
+mkdir -p "$P/xserver"
+cat > "$P/xserver/PKG.yml" <<'EOF'
+name: xserver
+version: 1.19.6
+release: 1
+desc: KDrive Xfbdev server only (no Xorg/Xvfb, no GL/DRI, no systemd)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/xserver/xorg-server-1.19.6.tar.bz2
+sha256: a732502f1db000cf36a376cd0c010ffdbf32ecdd7f1fa08ba7f5bdf9601cc197
+depends: [util-macros, xproto, randrproto, renderproto, xextproto, inputproto, kbproto, fontsproto, fixesproto, damageproto, xcmiscproto, bigreqsproto, compositeproto, recordproto, scrnsaverproto, resourceproto, xineramaproto, xf86vidmodeproto, xtrans, pixman, libxfont2, libxau, libxshmfence, libmd, libxkbfile]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-xorg --disable-xvfb --disable-xnest --disable-xephyr --disable-xwayland --disable-dmx --disable-glx --disable-dri --disable-dri2 --disable-dri3 --disable-glamor --disable-systemd-logind --disable-libunwind --disable-xv --disable-xvmc --disable-present --without-systemd-daemon --enable-kdrive --enable-xfbdev --enable-kdrive-evdev --disable-config-udev --disable-config-hal --disable-config-wscons --disable-docs --disable-devel-docs --with-default-font-path=/usr/share/fonts/misc:unscaled,/usr/share/fonts/cursor:unscaled --with-xkb-path=/usr/share/X11/xkb --with-xkb-bin-directory=/usr/bin CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  rm -rf "$PKGDIR/usr/share/doc" "$PKGDIR/usr/share/man"
+size_budget_kb: 8192
+EOF
+
+# --- xinit, xkbcomp ---
+mkdir -p "$P/xinit" "$P/xkbcomp"
+cat > "$P/xinit/PKG.yml" <<'EOF'
+name: xinit
+version: 1.4.3
+release: 1
+desc: X session starter (xinit/startx)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/app/xinit-1.4.3.tar.xz
+sha256: 86409f21a6a31148d2c1c17bf5f2d904eb5ef455f9dc67c49fbd0c10ab18fd5a
+depends: [libx11]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 256
+EOF
+cat > "$P/xkbcomp/PKG.yml" <<'EOF'
+name: xkbcomp
+version: 1.4.7
+release: 1
+desc: XKB keymap compiler (runs on target at X startup)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/app/xkbcomp-1.4.7.tar.xz
+sha256: 0a288114e5f44e31987042c79aecff1ffad53a8154b8ec971c24a69a80f81f77
+depends: [libxkbfile, libx11]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 1024
+EOF
+
+# --- xkeyboard-config (manual install; upstream needs intltool/meson) ---
+mkdir -p "$P/xkeyboard-config"
+cat > "$P/xkeyboard-config/PKG.yml" <<'EOF'
+name: xkeyboard-config
+version: 2.41
+release: 1
+desc: XKB keyboard data (manual install; upstream needs intltool/meson)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/data/xkeyboard-config/xkeyboard-config-2.41.tar.xz
+sha256: f02cd6b957295e0d50236a3db15825256c92f67ef1f73bf1c77a4b179edf728f
+depends: []
+makedepends: []
+build: |
+  for d in rules symbols types compat geometry keycodes; do
+    [ -d "$d" ] || { echo "xkeyboard-config: missing $d" >&2; exit 1; }
+  done
+  echo "xkeyboard-config: tree ok"
+package: |
+  mkdir -p "$PKGDIR/usr/share/X11/xkb"
+  for d in rules symbols types compat geometry keycodes; do
+    cp -r "$d" "$PKGDIR/usr/share/X11/xkb/"
+  done
+size_budget_kb: 4096
+EOF
+
+# --- bitmap fonts (host tools via PATH + BLROOT fontutil) ---
+mkdir -p "$P/font-misc-misc" "$P/font-cursor-misc" "$P/font-alias"
+cat > "$P/font-misc-misc/PKG.yml" <<'EOF'
+name: font-misc-misc
+version: 1.1.2
+release: 1
+desc: Core bitmap fonts incl. fixed 6x13 (needs host bdftopcf/mkfontscale)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/font/font-misc-misc-1.1.2.tar.bz2
+sha256: b8e77940e4e1769dc47ef1805918d8c9be37c708735832a07204258bacc11794
+depends: [util-macros, bdftopcf, mkfontscale, font-util]
+makedepends: [bdftopcf-host, mkfontscale-host]
+build: |
+  export BDFTOPCF=bdftopcf MKFONTSCALE=mkfontscale MKFONTDIR=mkfontdir
+  export PKG_CONFIG_PATH="$BLROOT/toolchain/host/usr/lib/pkgconfig:$BLROOT/toolchain/host/usr/share/pkgconfig:$PKG_CONFIG_PATH"
+  command -v bdftopcf mkfontscale mkfontdir ucs2any >/dev/null || { echo "font-misc-misc: host font tools missing" >&2; exit 1; }
+  ./configure --host=arm-linux-musleabi --prefix=/usr --with-fontdir=/usr/share/fonts/misc CC="$CC"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) UTIL_DIR="$BLROOT/toolchain/host/usr/share/fonts/X11/util"
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 4096
+EOF
+cat > "$P/font-cursor-misc/PKG.yml" <<'EOF'
+name: font-cursor-misc
+version: 1.0.3
+release: 1
+desc: Cursor bitmap fonts (needs host bdftopcf/mkfontscale)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/font/font-cursor-misc-1.0.3.tar.bz2
+sha256: 17363eb35eece2e08144da5f060c70103b59d0972b4f4d77fd84c9a7a2dba635
+depends: [util-macros, bdftopcf, mkfontscale]
+makedepends: [bdftopcf-host, mkfontscale-host]
+build: |
+  export BDFTOPCF=bdftopcf MKFONTSCALE=mkfontscale MKFONTDIR=mkfontdir
+  command -v bdftopcf mkfontscale mkfontdir >/dev/null || { echo "font-cursor-misc: host font tools missing" >&2; exit 1; }
+  ./configure --host=arm-linux-musleabi --prefix=/usr --with-fontdir=/usr/share/fonts/cursor CC="$CC"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 256
+EOF
+cat > "$P/font-alias/PKG.yml" <<'EOF'
+name: font-alias
+version: 1.0.4
+release: 1
+desc: Standard font aliases (fixed, etc.)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/font/font-alias-1.0.4.tar.bz2
+sha256: f3111ae8bf2e980f5f56af400e8eefe5fc9f4207f4a412ea79637fd66c945276
+depends: [util-macros, mkfontscale]
+makedepends: [mkfontscale-host]
+build: |
+  command -v mkfontdir >/dev/null || { echo "font-alias: host mkfontdir missing" >&2; exit 1; }
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR" MKFONTDIR=mkfontdir
+size_budget_kb: 256
+EOF
+
+# --- bl-xtest (local X smoke test) ---
+mkdir -p "$P/bl-xtest/files"
+cat > "$P/bl-xtest/PKG.yml" <<'EOF'
+name: bl-xtest
+version: 0.1.0
+release: 1
+desc: Minimal X client to validate Xfbdev (box + text, exits on key)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: local
+sha256: skip
+depends: [libx11]
+makedepends: []
+build: |
+  "$CC" $CFLAGS $LDFLAGS -Os -o bl-xtest bl-xtest.c -lX11 -lxcb -lXau -lXdmcp -lpthread
+  ls -l bl-xtest
+package: |
+  install -Dm755 bl-xtest "$PKGDIR/usr/bin/bl-xtest"
+size_budget_kb: 128
+EOF
+cat > "$P/bl-xtest/files/bl-xtest.c" <<'EOF'
+/* bl-xtest: minimal X client to validate Xfbdev + libX11.
+ * Opens the display, draws a box + text with the core fixed font,
+ * exits on any key. Usage: xinit /usr/bin/bl-xtest [-- :0] */
+#include <stdio.h>
+#include <string.h>
+#include <X11/Xlib.h>
+
+int main(int argc, char **argv)
+{
+	Display *d;
+	int s;
+	Window w;
+	GC gc;
+	XFontStruct *fs;
+	XEvent e;
+	(void)argc; (void)argv;
+	d = XOpenDisplay(0);
+	if (!d) { fprintf(stderr, "bl-xtest: no display\n"); return 1; }
+	s = DefaultScreen(d);
+	w = XCreateSimpleWindow(d, RootWindow(d, s), 10, 10, 300, 160, 1,
+				BlackPixel(d, s), WhitePixel(d, s));
+	XSelectInput(d, w, ExposureMask | KeyPressMask);
+	XMapWindow(d, w);
+	gc = XCreateGC(d, w, 0, 0);
+	XSetForeground(d, gc, BlackPixel(d, s));
+	fs = XLoadQueryFont(d, "fixed");
+	if (fs) XSetFont(d, gc, fs->fid);
+	for (;;) {
+		XNextEvent(d, &e);
+		if (e.type == Expose) {
+			XDrawRectangle(d, w, gc, 20, 20, 260, 120);
+			XDrawString(d, w, gc, 40, 80, "balloon linux mobile", 20);
+			XFlush(d);
+		} else if (e.type == KeyPress) {
+			break;
+		}
+	}
+	XCloseDisplay(d);
+	return 0;
+}
+EOF
+echo "xserver+fonts+xtest ok"

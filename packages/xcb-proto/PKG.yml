@@ -1,0 +1,17 @@
+name: xcb-proto
+version: 1.15.2
+release: 1
+desc: XCB protocol descriptions + codegen modules (needs host python3) (static)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://xcb.freedesktop.org/dist/xcb-proto-1.15.2.tar.gz
+sha256: 6b1ed9cd7cf35e37913eeecca37e5b85b14903002942b3e332f321335c27a8eb
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static  CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+size_budget_kb: 1024

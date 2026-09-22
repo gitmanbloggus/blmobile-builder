@@ -1,0 +1,4 @@
+proc  /proc proc  nosuid,noexec,nodev 0 0
+sysfs /sys  sysfs nosuid,noexec,nodev 0 0
+devtmpfs /dev devtmpfs mode=0755,nosuid 0 0
+devpts /dev/pts devpts mode=0620,gid=5,nosuid,noexec 0 0

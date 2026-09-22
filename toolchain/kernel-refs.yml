@@ -1,0 +1,13 @@
+kernels:
+  - id: s3c24xx-2.6.32
+    repo: https://github.com/.../s3c24xx-2.6.32.git
+    tag_or_sha: abc1234
+    headers_pkg: linux-headers-2.6.32-s3c24xx
+  - id: trout-2.6.29-donut
+    repo: https://github.com/Andproject/kernel_msm
+    branch: android-msm-2.6.29-donut
+    tag_or_sha: a8089eb4931cbf63877963ecb09e6330c5888cdb
+    base_defconfig: msm_defconfig
+    fragment: toolchain/configs/msm7201a-trout.config
+    headers_pkg: linux-headers-2.6.29-trout
+    note: upstream android.git.kernel.org msm branch is gone; googlesource keeps 2.6.35+ only. Host patch needed: kernel/timeconst.pl defined(@array) for Perl >= 5.22.

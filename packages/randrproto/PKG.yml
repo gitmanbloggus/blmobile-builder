@@ -1,0 +1,16 @@
+name: randrproto
+version: 1.5.0
+release: 1
+desc: X11 protocol headers (randrproto)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/proto/randrproto-1.5.0.tar.bz2
+sha256: 4c675533e79cd730997d232c8894b6692174dce58d3e207021b8f860be498468
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512

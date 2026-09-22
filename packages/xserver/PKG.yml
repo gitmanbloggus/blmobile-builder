@@ -1,0 +1,17 @@
+name: xserver
+version: 1.19.6
+release: 1
+desc: KDrive Xfbdev server only (no Xorg/Xvfb, no GL/DRI, no systemd)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/xserver/xorg-server-1.19.6.tar.bz2
+sha256: a732502f1db000cf36a376cd0c010ffdbf32ecdd7f1fa08ba7f5bdf9601cc197
+depends: [util-macros, xproto, randrproto, renderproto, xextproto, inputproto, kbproto, fontsproto, fixesproto, damageproto, xcmiscproto, bigreqsproto, compositeproto, recordproto, scrnsaverproto, resourceproto, xineramaproto, xf86vidmodeproto, xtrans, pixman, libxfont2, libxau, libxshmfence, libmd, libxkbfile]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-xorg --disable-xvfb --disable-xnest --disable-xephyr --disable-xwayland --disable-dmx --disable-glx --disable-dri --disable-dri2 --disable-dri3 --disable-glamor --disable-systemd-logind --disable-libunwind --disable-xv --disable-xvmc --disable-present --without-systemd-daemon --enable-kdrive --enable-xfbdev --enable-kdrive-evdev --disable-config-udev --disable-config-hal --disable-config-wscons --disable-docs --disable-devel-docs --with-default-font-path=/usr/share/fonts/misc:unscaled,/usr/share/fonts/cursor:unscaled --with-xkb-path=/usr/share/X11/xkb --with-xkb-bin-directory=/usr/bin CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  rm -rf "$PKGDIR/usr/share/doc" "$PKGDIR/usr/share/man"
+size_budget_kb: 8192

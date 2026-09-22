@@ -1,0 +1,21 @@
+name: libgcc
+version: 4.9.4
+release: 1
+desc: GCC runtime for C++ unwinding/division helpers (from pinned toolchain)
+license: GPL-3.0
+arch: [armv4t, armv5te, armv6]
+source: toolchain
+sha256: skip
+depends: []
+makedepends: []
+build: |
+  lib="$(find "$SYSROOT/lib" -name 'libgcc_s.so.1' 2>/dev/null | head -n1)"
+  [ -n "$lib" ] || { echo "libgcc: no libgcc_s.so.1 under SYSROOT=$SYSROOT" >&2; exit 1; }
+  echo "$lib" > .libgcc-path
+  echo "libgcc: using $lib"
+package: |
+  lib="$(cat .libgcc-path)"
+  mkdir -p "$PKGDIR/lib"
+  cp -P "$lib" "$PKGDIR/lib/"
+  true
+size_budget_kb: 128

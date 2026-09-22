@@ -1,0 +1,9 @@
+name: g-android-standalone
+type: patch-series
+kernels: [2.6.29]
+boards: [htc-dream]
+config: CONFIG_USB_ANDROID=m
+build: { obj-m: [g_android.ko] }
+ram_cost_kb: 64
+provenance: full-lenny-on-dream kernel/patches/usb-android-standalone.patch
+note: Moves USB_ANDROID out of the exclusive gadget-driver choice so CONFIG_USB_ETH (Lenny usb0) and CONFIG_USB_ANDROID=m (kexec first-stage adb) coexist. Single MSM72K UDC binds one driver at a time — never double-bound.

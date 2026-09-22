@@ -1,0 +1,19 @@
+name: wireless-tools
+version: 30.pre9
+release: 1
+desc: iwconfig/iwlist WEXT tools (static)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: https://hewlettpackard.github.io/wireless-tools/wireless_tools.30.pre9.tar.gz
+sha256: abd9c5c98abf1fdd11892ac2f8a56737544fe101e1be27c6241a564948f34c63
+depends: []
+makedepends: []
+build: |
+  sed -i 's/^CC = .*/CC = $(CROSS_COMPILE)gcc/' Makefile 2>/dev/null || true
+  make CC="$CC" CFLAGS="$CFLAGS" PREFIX=/usr
+package: |
+  for t in iwconfig iwevent iwlist iwpriv iwspy ifrename; do
+    [ -f "$t" ] && install -Dm755 "$t" "$PKGDIR/usr/sbin/$t"
+  done
+  true
+size_budget_kb: 512

@@ -1,0 +1,7 @@
+# vital — the minimal bootable set (BL_PROFILE_MINIMAL).
+# Columns: package, RAM/resident note. Build: packages/build.sh [--arch A] vital
+busybox   # static sh + applets, ~1-2 MB, no runtime deps
+musl      # libc runtime from pinned toolchain (dynamic packages only)
+bl-init   # PID1 + /etc, needs busybox /bin/sh
+bl-keymaps  # console maps (trout proven) + rc.local.d loader hook
+# Phone profile (not vital): bl-dialer, bl-sms — recipes land with the phone stack.

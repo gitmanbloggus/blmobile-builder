@@ -1,0 +1,9 @@
+name: trout-atags
+type: patch-series
+kernels: [2.6.29]
+boards: [htc-dream]
+config: ""
+build: {}
+ram_cost_kb: 0
+provenance: blmobile original (S-ON constraint: SPL fixed, kernel adapts)
+note: trout_fixup reads ATAG_MEM banks from the SPL instead of the hardcoded 101MB bank. Falls back to stock map when tags are absent. Bank list prints at boot (fbcon witness).

@@ -1,0 +1,16 @@
+name: fixesproto
+version: 5.0
+release: 1
+desc: X11 protocol headers (fixesproto)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/proto/fixesproto-5.0.tar.bz2
+sha256: ba2f3f31246bdd3f2a0acf8bd3b09ba99cab965c7fb2c2c92b7dc72870e424ce
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512

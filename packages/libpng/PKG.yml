@@ -1,0 +1,21 @@
+name: libpng
+version: 1.6.44
+release: 1
+desc: PNG library (static, for bl-fbv and X stack)
+license: PNG-2.0
+arch: [armv4t, armv5te, armv6]
+source: https://download.sourceforge.net/libpng/libpng-1.6.44.tar.gz
+sha256: 8c25a7792099a0089fa1cc76c94260d0bb3f1ec52b93671b572f8bb61577b732
+depends: [zlib]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS" CPPFLAGS="-I$OVERLAY/usr/include"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  # static-only world: flatten transitive deps into Libs
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lz|' $(find "$PKGDIR" -name "*.pc")
+  find "$PKGDIR" -name '*.la' -delete
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lz|' $(find "$PKGDIR" -name "*.pc")
+size_budget_kb: 1024

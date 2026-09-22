@@ -1,0 +1,16 @@
+name: scrnsaverproto
+version: 1.2.2
+release: 1
+desc: X11 protocol headers (scrnsaverproto)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/proto/scrnsaverproto-1.2.2.tar.bz2
+sha256: 8bb70a8da164930cceaeb4c74180291660533ad3cc45377b30a795d1b85bcd65
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512

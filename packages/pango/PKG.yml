@@ -1,0 +1,20 @@
+name: pango
+version: 1.42.4
+release: 1
+desc: Text layout, Xft backend (static, last autotools release)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/pango/1.42/pango-1.42.4.tar.xz
+sha256: 1d2b74cd63e8bd41961f2f8d952355aa0f9be6002b52c8aa7699d9f5da597c9d
+depends: [glib, harfbuzz, cairo, fontconfig, freetype, libx11, libxft, fribidi]
+makedepends: []
+build: |
+  CXX="${CC%gcc}g++"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-gtk-doc CC="$CC" CXX="$CXX" CXXFLAGS="$CFLAGS" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/bin" "$PKGDIR/usr/share/man"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lgobject-2.0 -lgmodule-2.0 -lglib-2.0 -lffi -lpcre -lpthread -lharfbuzz -lfreetype -lpng16 -lz -lfontconfig -lexpat -luuid -lcairo -lpixman-1 -lX11 -lXext -lXrender -lxcb -lXau -lXdmcp -lXft -lfribidi|' $(find "$PKGDIR" -name "pango*.pc")
+size_budget_kb: 8192

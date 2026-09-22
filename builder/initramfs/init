@@ -1,0 +1,64 @@
+#!/bin/sh
+# blmobile initramfs /init: mount the real root and switch_root into it.
+# Runs as PID1 with an almost-empty environment; keep absolute paths
+# and busybox-local applets only. No lenny, no android, no magic.
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs tmpfs /dev
+# 2.6.29 has no devtmpfs and the archive carries no nodes (built as
+# user): create the essentials ourselves (we are uid 0 here), then
+# let mdev fill the rest from sysfs.
+mknod /dev/console c 5 1
+mknod /dev/null c 1 3
+mknod /dev/tty c 5 0
+# SD nodes, statically: the kernel sees mmcblk0p3 in /proc/partitions
+# but mdev has proven unreliable here, and nothing boots without these.
+# Major 179 is the fixed MMC block major; minors 0..3 are whole+p1..p3.
+mknod /dev/mmcblk0 b 179 0 2>/dev/null
+mknod /dev/mmcblk0p1 b 179 1 2>/dev/null
+mknod /dev/mmcblk0p2 b 179 2 2>/dev/null
+mknod /dev/mmcblk0p3 b 179 3 2>/dev/null
+/bin/busybox mdev -s
+echo "blmobile initramfs: /dev ready"
+
+# root device from kernel cmdline (root=/dev/...), fallback to the
+# board default baked at image time.
+root=""
+for x in $(cat /proc/cmdline); do
+	case "$x" in
+		root=*) root="${x#root=}" ;;
+	esac
+done
+[ -n "$root" ] || root="@ROOT@"
+
+# SD/MMC can take seconds to probe; rootdelay equivalent.
+i=0
+while [ ! -e "$root" ] && [ "$i" -lt 30 ]; do
+	sleep 1
+	/bin/busybox mdev -s
+	i=$((i + 1))
+done
+
+for fstype in ext3 ext2 vfat auto; do
+	if [ "$fstype" = "auto" ]; then
+		mount -o ro "$root" /newroot && break
+	else
+		mount -t "$fstype" -o ro "$root" /newroot && break
+	fi
+	echo "mount -t $fstype failed for $root"
+done
+if [ ! -e /newroot/sbin/init ] && [ ! -e /newroot/init ]; then
+	echo "blmobile initramfs: cannot mount root $root"
+	echo "--- /dev/mmc* -----------"
+	ls /dev/mmc* 2>&1
+	echo "--- /proc/partitions ----"
+	cat /proc/partitions 2>&1
+	echo "--- dmesg (mmc) ----------"
+	dmesg 2>&1 | grep -i -E "mmc|msm_sdcc|mmcblk|EXT3|EXT2|FAT|VFS" | tail -15
+	echo "--- dropping to shell (rootfs NOT mounted) ---"
+	exec /bin/sh
+fi
+echo "blmobile initramfs: root $root mounted, switching"
+exec /bin/busybox switch_root /newroot /sbin/init

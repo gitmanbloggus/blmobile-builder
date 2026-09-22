@@ -1,0 +1,17 @@
+name: libfontenc
+version: 1.1.8
+release: 1
+desc: Font encoding library (static)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/lib/libfontenc-1.1.8.tar.gz
+sha256: b55039f70959a1b2f02f4ec8db071e5170528d2c9180b30575dccf7510d7fb9f
+depends: [xproto, zlib]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static  CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+size_budget_kb: 1024

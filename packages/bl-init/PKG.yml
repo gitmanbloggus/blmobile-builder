@@ -1,0 +1,23 @@
+name: bl-init
+version: 0.1.0
+release: 5
+desc: Minimal PID1 + base /etc for Balloon Linux Mobile
+license: MIT
+arch: [any]
+source: local
+sha256: skip
+depends: [busybox]
+makedepends: []
+build: |
+  "$CC" $CFLAGS -static -Os -o bl-init bl-init.c
+  ls -l bl-init
+package: |
+  install -Dm755 bl-init "$PKGDIR/sbin/init"
+  install -Dm644 fstab "$PKGDIR/etc/fstab"
+  install -Dm644 hostname "$PKGDIR/etc/hostname"
+  install -Dm644 passwd "$PKGDIR/etc/passwd"
+  install -Dm600 shadow "$PKGDIR/etc/shadow"
+  install -Dm755 rc.local "$PKGDIR/etc/rc.local"
+  mkdir -p "$PKGDIR/root/.ssh"
+  chmod 700 "$PKGDIR/root/.ssh"
+size_budget_kb: 128

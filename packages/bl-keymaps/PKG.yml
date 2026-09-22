@@ -1,0 +1,19 @@
+name: bl-keymaps
+version: 0.1.0
+release: 2
+desc: Console keymaps + board loader hook (trout first)
+license: MIT
+arch: [any]
+source: local
+sha256: skip
+depends: [busybox]
+makedepends: [loadkeys-host]
+build: |
+  command -v loadkeys >/dev/null || { echo "bl-keymaps: host 'loadkeys' (kbd) required" >&2; exit 1; }
+  loadkeys -b trout.kmap > trout.bmap
+  ls -l trout.bmap
+package: |
+  install -Dm644 trout.kmap "$PKGDIR/etc/console/maps/trout.kmap"
+  install -Dm644 trout.bmap "$PKGDIR/etc/console/maps/trout.bmap"
+  install -Dm755 10-keymap.sh "$PKGDIR/etc/rc.local.d/10-keymap.sh"
+size_budget_kb: 64

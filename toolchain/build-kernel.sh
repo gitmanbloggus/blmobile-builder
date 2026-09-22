@@ -1,0 +1,114 @@
+#!/bin/sh
+# toolchain/build-kernel.sh — build zImage + modules for a board. POSIX sh.
+# Usage: build-kernel.sh --board <codename> [--jobs N] [--out out/<board>]
+# Reads board/<b>/device.yml (kernel ref/defconfig/fragment), applies
+# toolchain/configs fragment + drv/*/ patches scoped to the board.
+set -eu
+
+here="$(dirname "$0")"
+root="$(cd "$here/.." && pwd)"
+
+board=""; jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"; out=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--board) board="$2"; shift 2 ;;
+		--jobs) jobs="$2"; shift 2 ;;
+		--out) out="$2"; shift 2 ;;
+		*) echo "usage: build-kernel.sh --board <codename> [--jobs N]" >&2; exit 1 ;;
+	esac
+done
+[ -n "$board" ] || { echo "usage: build-kernel.sh --board <codename>" >&2; exit 1; }
+
+dev="$root/board/$board/device.yml"
+[ -f "$dev" ] || { echo "build-kernel.sh: $dev not found" >&2; exit 1; }
+
+kref="$(sed -n 's/^  ref: //p' "$dev" | head -n1)"
+defc="$(sed -n 's/^  defconfig: //p' "$dev" | head -n1)"
+frag="$(sed -n 's/^  fragment: //p' "$dev" | head -n1)"
+[ -n "$kref" ] && [ -n "$defc" ] || { echo "build-kernel.sh: kernel ref/defconfig missing in $dev" >&2; exit 1; }
+[ -n "$out" ] || out="$root/out/$board"
+
+eval "$(sh "$here/env.sh" --arch "$(sed -n 's/^arch: //p' "$dev" | head -n1)" --board "$board")"
+src="${KERNEL_SRC:-$root/toolchain/src/$kref}"
+[ -d "$src" ] || { echo "build-kernel.sh: no tree at $src (run toolchain/fetch.sh --ref $kref)" >&2; exit 1; }
+command -v "${KERNEL_CROSS}gcc" >/dev/null 2>&1 || { echo "build-kernel.sh: no ${KERNEL_CROSS}gcc" >&2; exit 1; }
+
+# Host-compat: 2.6 timeconst.pl uses defined(@array), rejected by Perl
+# >= 5.22. HOST-only script (identical output) — safe to patch the tree.
+# Provenance: full-lenny-on-dream kernel/patches/timeconst-perl522.patch.
+if grep -q 'if (!defined(@val))' "$src/kernel/timeconst.pl" 2>/dev/null; then
+	echo "-- host patch: timeconst.pl (Perl >= 5.22)"
+	patch -d "$src" -p1 --forward < "$root/toolchain/patches/timeconst-perl522.patch" || exit 1
+fi
+
+# kconfig-set helper (same semantics as full-lenny 41-kconfig-set.sh)
+kset() {
+	cfg="$1"; key="$2"; val="$3"
+	tmp="$cfg.new"
+	awk -v k="$key" -v v="$val" '
+		$0 == k "=y" || $0 == k "=m" || $0 ~ "^" k "=" || $0 == "# " k " is not set" { skip=1; next }
+		{ print }
+		END {
+			if (v == "n") print "# " k " is not set"
+			else if (v ~ /^".*"$/) print k "=" v
+			else print k "=" v
+		}
+	' "$cfg" > "$tmp" && mv "$tmp" "$cfg"
+}
+
+echo "== kernel: board=$board ref=$kref base=$defc =="
+make -C "$src" ARCH=arm CROSS_COMPILE="$KERNEL_CROSS" "$defc" >/dev/null
+
+# fragment: =y/=m lines enable, '# X is not set' disables, KEY="str" sets
+if [ -n "$frag" ] && [ -f "$root/$frag" ]; then
+	echo "-- fragment: $frag"
+	while IFS= read -r line; do
+		case "$line" in \#*|"") continue ;; esac
+		case "$line" in
+			CONFIG_*=y|CONFIG_*=m) kset "$src/.config" "${line%%=*}" "${line#*=}" ;;
+			CONFIG_*='"'*'"')      kset "$src/.config" "${line%%=*}" "${line#*=}" ;;
+		esac
+	done < "$root/$frag"
+	grep -E '^# CONFIG_.* is not set' "$root/$frag" \
+		| sed -E 's/^# (CONFIG_[A-Za-z0-9_]+) is not set/\1/' \
+		| while read -r key; do [ -n "$key" ] && kset "$src/.config" "$key" n || true; done || true
+fi
+
+# drv patches scoped to this board (boards: ["*"] or [board, ...]).
+# Idempotent: skip patches already applied (verified via reverse dry-run).
+for d in "$root"/drv/*/*/DRV.yml; do
+	[ -f "$d" ] || continue
+	boards="$(sed -n 's/^boards: //p' "$d" | head -n1)"
+	case "$boards" in
+		*'"*"'*|*"$board"*) : ;;
+		*) continue ;;
+	esac
+	ddir="$(dirname "$d")"
+	for p in "$ddir"/patches/*.patch; do
+		[ -f "$p" ] || continue
+		if patch -d "$src" -p1 -N --dry-run < "$p" >/dev/null 2>&1; then
+			echo "-- patch: $d : $(basename "$p")"
+			patch -d "$src" -p1 -N < "$p" || { echo "PATCH FAILED: $p" >&2; exit 1; }
+		elif patch -d "$src" -p1 -R --dry-run < "$p" >/dev/null 2>&1; then
+			echo "-- skipped (already applied): $(basename "$p")"
+		else
+			echo "PATCH FAILED: $p" >&2; exit 1
+		fi
+	done
+done
+
+yes "" | make -C "$src" ARCH=arm CROSS_COMPILE="$KERNEL_CROSS" oldconfig >/dev/null
+make -C "$src" ARCH=arm CROSS_COMPILE="$KERNEL_CROSS" -j"$jobs" zImage modules
+
+mkdir -p "$out"
+cp "$src/arch/arm/boot/zImage" "$out/zImage"
+cp "$src/.config" "$out/kernel.config"
+echo "zImage -> $out/zImage"
+# Modules land in out/<board>/modinst (mkrootfs.sh stages + indexes them).
+# Always refreshed: stale modules against a new kernel are worse than none.
+# Absolute path: make -C changes directory, relative INSTALL_MOD_PATH
+# would install into the kernel tree.
+rm -rf "$out/modinst"
+make -C "$src" ARCH=arm CROSS_COMPILE="$KERNEL_CROSS" \
+	INSTALL_MOD_PATH="$(cd "$root" && pwd)/out/$board/modinst" modules_install >/dev/null
+echo "modules -> $out/modinst"

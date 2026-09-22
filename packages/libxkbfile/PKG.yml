@@ -1,0 +1,20 @@
+name: libxkbfile
+version: 1.1.0
+release: 1
+desc: XKB file handling for xkbcomp/server (static)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/lib/libxkbfile-1.1.0.tar.bz2
+sha256: 758dbdaa20add2db4902df0b1b7c936564b7376c02a0acd1f2a331bd334b38c7
+depends: [kbproto, libx11]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static  CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  # static-only world: flatten transitive deps into Libs
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lX11 -lxcb -lXau -lXdmcp -lpthread|' $(find "$PKGDIR" -name "*.pc")
+  find "$PKGDIR" -name '*.la' -delete
+size_budget_kb: 1024

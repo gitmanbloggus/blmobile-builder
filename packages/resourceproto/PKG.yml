@@ -1,0 +1,16 @@
+name: resourceproto
+version: 1.2.0
+release: 1
+desc: X11 protocol headers (resourceproto)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/proto/resourceproto-1.2.0.tar.bz2
+sha256: 3c66003a6bdeb0f70932a9ed3cf57cc554234154378d301e0c5cfa189d8f6818
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512

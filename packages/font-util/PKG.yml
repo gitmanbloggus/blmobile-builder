@@ -1,0 +1,17 @@
+name: font-util
+version: 1.3.2
+release: 1
+desc: ucs2any + maps for bitmap font builds (HOST tool)
+license: MIT
+arch: [any]
+host: true
+source: https://www.x.org/releases/individual/font/font-util-1.3.2.tar.bz2
+sha256: 3ad880444123ac06a7238546fa38a2a6ad7f7e0cc3614de7e103863616522282
+depends: []
+makedepends: []
+build: |
+  ./configure --prefix=/usr
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512

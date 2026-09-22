@@ -1,0 +1,16 @@
+name: xineramaproto
+version: 1.2.1
+release: 1
+desc: X11 protocol headers (xineramaproto)
+license: MIT
+arch: [any]
+source: https://www.x.org/releases/individual/proto/xineramaproto-1.2.1.tar.bz2
+sha256: 977574bb3dc192ecd9c55f59f991ec1dff340be3e31392c95deff423da52485b
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC"
+  make
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 512

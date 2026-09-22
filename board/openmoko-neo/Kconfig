@@ -1,0 +1,10 @@
+# Board-specific tunables for openmoko-neo. Hardware truth stays in device.yml.
+if BL_BOARD = "openmoko-neo"
+
+config BL_BOARD_NEO_TS_CAL
+	string "Neo touchscreen calibration"
+	default "480 640"
+	help
+	  Passed to the s3c2410-ts init hook.
+
+endif

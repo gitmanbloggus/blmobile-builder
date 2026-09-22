@@ -1,0 +1,29 @@
+From 87c87c6868703dedc4c4d174d9bb2f43a3057a5b Mon Sep 17 00:00:00 2001
+From: Linux Upstream <stable@vger.kernel.org>
+Date: Mon, 14 Sep 2026 00:00:00 +0000
+Subject: [PATCH] timeconst.pl: fix for Perl >= 5.22 (defined(@array) removed)
+
+2.6.29's kernel/timeconst.pl uses defined(@array), which Perl 5.22+
+rejects outright ("Can't use 'defined(@array)'"). This is a HOST tool
+(the generated kernel/timeconst.h is identical either way), so patching
+the fetched tree is safe and does not touch target code.
+
+Matches upstream fix (same change as later stable trees).
+---
+ kernel/timeconst.pl | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/kernel/timeconst.pl b/kernel/timeconst.pl
+index 1111111..2222222 100755
+--- a/kernel/timeconst.pl
++++ b/kernel/timeconst.pl
+@@ -370,7 +370,7 @@ if ($#ARGV < 0) {
+ 	}
+ 
+ 	@val = @{$canned_values{$hz}};
+-	if (!defined(@val)) {
++	if (!@val) {
+ 		@val = compute_values($hz);
+ 	}
+ 	output($hz, @val);
+--

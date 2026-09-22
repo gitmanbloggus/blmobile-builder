@@ -1,0 +1,7 @@
+#!/bin/sh
+# bl-init first-boot hook. Board hooks append below the marker.
+echo "rc.local: balloon linux mobile alive"
+for h in /etc/rc.local.d/*.sh; do
+	[ -x "$h" ] || continue
+	"$h"
+done

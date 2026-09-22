@@ -1,0 +1,20 @@
+name: harfbuzz
+version: 2.6.8
+release: 1
+desc: Text shaping with glib integration (static)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://github.com/harfbuzz/harfbuzz/releases/download/2.6.8/harfbuzz-2.6.8.tar.xz
+sha256: 6648a571a27f186e47094121f0095e1b809e918b3037c630c7f38ffad86e3035
+depends: [freetype, glib]
+makedepends: []
+build: |
+  CXX="${CC%gcc}g++"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --with-glib=yes --with-freetype=yes --with-cairo=no --without-graphite2 --without-icu CC="$CC" CXX="$CXX" CXXFLAGS="$CFLAGS" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/bin"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lgobject-2.0 -lglib-2.0 -lffi -lpcre -lpthread -lfreetype -lpng16 -lz|' $(find "$PKGDIR" -name "harfbuzz.pc")
+size_budget_kb: 4096

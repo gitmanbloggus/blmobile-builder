@@ -1,0 +1,17 @@
+name: libxshmfence
+version: 1.3
+release: 1
+desc: Shared-memory fences for X sync (static)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/lib/libxshmfence-1.3.tar.bz2
+sha256: b884300d26a14961a076fbebc762a39831cb75f92bed5ccf9836345b459220c7
+depends: [xproto]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static  CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+size_budget_kb: 1024
