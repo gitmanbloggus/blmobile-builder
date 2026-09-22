@@ -331,7 +331,7 @@ build: |
   sed -i -e 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' -e 's/^CONFIG_EJECT=y/# CONFIG_EJECT is not set/' .config
   sed -i -e 's/# CONFIG_MDEV is not set/CONFIG_MDEV=y/' -e 's/# CONFIG_GETTY is not set/CONFIG_GETTY=y/' -e 's/# CONFIG_LOADKMAP is not set/CONFIG_LOADKMAP=y/' .config
   sed -i -e 's/# CONFIG_FEATURE_WGET_HTTPS is not set/CONFIG_FEATURE_WGET_HTTPS=y/' .config
-  make olddefconfig < /dev/null > /dev/null
+  yes "" | make oldconfig > /dev/null
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) CROSS_COMPILE="$CROSS_COMPILE" CFLAGS="$CFLAGS"
 package: |
   make CONFIG_PREFIX="$PKGDIR" install
