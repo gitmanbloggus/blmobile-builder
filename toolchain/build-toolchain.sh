@@ -90,6 +90,9 @@ export CXXFLAGS="-g -O2 -std=gnu++11 -fcommon"
 export BOOT_CFLAGS="-g -O2 -fcommon"
 make -C "$mcm_dir" extract_all
 make -C "$mcm_dir" "build/local/$triple/config.mak"
+# Upstream only links BUILD_DIR/Makefile as part of all/install; src_gcc
+# below needs it now (else: \"No rule to make target 'src_gcc'\").
+ln -sf ../../../litecross/Makefile "$mcm_dir/build/local/$triple/Makefile"
 make -C "$mcm_dir/build/local/$triple" src_gcc
 # Materialize libgcc (COW-farm `..` escape: per-target src_gcc/libgcc is
 # a symlink; gcc's own -I paths contain libgcc/../gcc, which resolves
