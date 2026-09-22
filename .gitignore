@@ -18,3 +18,8 @@ toolchain/host/
 
 # External package manager (symlink, never vendored)
 bpm
+
+# Generated builder state
+builder/.config
+builder/Kconfig.board
+builder/Kconfig.pkgs
