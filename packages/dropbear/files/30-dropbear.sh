@@ -1,7 +1,8 @@
 #!/bin/sh
 # rc.local.d hook from dropbear: SSH daemon for usb0 access.
 # -R generates host keys on first boot (needs /dev/urandom: bl-init
-# creates it statically). Pubkey-only: root's authorized_keys is seeded
+# creates it statically). Root password is "toor" (dev default;
+# change it); authorized_keys is also seeded
 # at image build time (see mkrootfs.sh SSH_PUBKEY); password is locked.
 # Diagnostics go to /var/log/dropbear-boot.log (PERSISTENT on SD) as well
 # as /tmp — headless boots are debugged via host SD mount.

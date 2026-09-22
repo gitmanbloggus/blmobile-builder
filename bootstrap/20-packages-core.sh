@@ -403,7 +403,7 @@ echo "busybox+musl+libgcc recipes ok"
 cat > "$P/bl-init/PKG.yml" <<'EOF'
 name: bl-init
 version: 0.1.0
-release: 5
+release: 6
 desc: Minimal PID1 + base /etc for Balloon Linux Mobile
 license: MIT
 arch: [any]
@@ -547,7 +547,7 @@ cat > "$P/bl-init/files/passwd" <<'EOF'
 root:x:0:0:root:/root:/bin/sh
 EOF
 cat > "$P/bl-init/files/shadow" <<'EOF'
-root:!:18000:0:99999:7:::
+root:$6$blmobile$DgNp/I7hi3VcDlzn.xRRyoShCRDiz.O1f/FSsmE8su.JP7KH9U47my7BNbqQughPQ4akIht4M1E7JhIzWBbaU/:18000:0:99999:7:::
 EOF
 cat > "$P/bl-init/files/rc.local" <<'EOF'
 #!/bin/sh
@@ -919,7 +919,8 @@ cat > "$P/dropbear/files/30-dropbear.sh" <<'EOF'
 #!/bin/sh
 # rc.local.d hook from dropbear: SSH daemon for usb0 access.
 # -R generates host keys on first boot (needs /dev/urandom: bl-init
-# creates it statically). Pubkey-only: root's authorized_keys is seeded
+# creates it statically). Root password is "toor" (dev default;
+# change it); authorized_keys is also seeded
 # at image build time (see mkrootfs.sh SSH_PUBKEY); password is locked.
 # Diagnostics go to /var/log/dropbear-boot.log (PERSISTENT on SD) as well
 # as /tmp — headless boots are debugged via host SD mount.
