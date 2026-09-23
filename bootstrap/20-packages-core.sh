@@ -564,7 +564,7 @@ echo "bl-init ok"
 cat > "$P/bl-keymaps/PKG.yml" <<'EOF'
 name: bl-keymaps
 version: 0.1.0
-release: 2
+release: 3
 desc: Console keymaps + board loader hook (trout first)
 license: MIT
 arch: [any]
@@ -905,7 +905,7 @@ sha256: 16e22b66b333d6b7e504c43679d04ed6ca30f2838db40a21f935c850dfc01009
 depends: [zlib]
 makedepends: []
 build: |
-  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-pam --disable-shadow --disable-utmp --disable-wtmp --disable-lastlog --with-zlib="$OVERLAY/usr" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-pam --disable-utmp --disable-wtmp --disable-lastlog --with-zlib="$OVERLAY/usr" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) PROGRAMS="dropbear dbclient dropbearkey" LDFLAGS="$LDFLAGS -static"
 package: |
   install -Dm755 dropbear "$PKGDIR/usr/sbin/dropbear"
