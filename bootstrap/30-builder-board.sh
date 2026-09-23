@@ -1357,6 +1357,7 @@ Provenance: `full-lenny-on-dream` (2.6.29-donut trout tree,
 | GSM      | broken     | voice/radio out of scope; AMSS 6225 assumed |
 | WIFI     | broken     | TI wl1251 deferred (compat backport or HTC tiwlan); per-device NVS, extract-only |
 | AUDIO    | unverified | |
+| KEYBOARD | partial    | Enter/Backspace fixed via full trout.kmap (Sep 2026); Alt sends no usable symbol — physical Alt may sit at an empty matrix position ((0,2)/(1,2)/(4,5)); hexdump event3 to identify |
 
 ## Notes
 
