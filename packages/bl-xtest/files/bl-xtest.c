@@ -3,6 +3,7 @@
  * exits on any key. Usage: xinit /usr/bin/bl-xtest [-- :0] */
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 #include <X11/Xlib.h>
 
 int main(int argc, char **argv)
@@ -25,15 +26,45 @@ int main(int argc, char **argv)
 	XSetForeground(d, gc, BlackPixel(d, s));
 	fs = XLoadQueryFont(d, "fixed");
 	if (fs) XSetFont(d, gc, fs->fid);
-	for (;;) {
-		XNextEvent(d, &e);
-		if (e.type == Expose) {
-			XDrawRectangle(d, w, gc, 20, 20, 260, 120);
-			XDrawString(d, w, gc, 40, 80, "balloon linux mobile", 20);
-			XFlush(d);
-		} else if (e.type == KeyPress) {
-			break;
+	/* Headless-proof harness: draw on first Expose, snapshot the pixels
+	 * back with XGetImage and write checksums to /tmp/bl-xtest.pixels,
+	 * exit on key or after ~8s. Proves the draw path with no eyeballs
+	 * (fb reads hang on trout, so ask the server instead). */
+	{
+		int i, drew = 0;
+		unsigned long before = 0, after = 0;
+		XImage *im;
+		FILE *f;
+		for (i = 0; i < 80; i++) {
+			if (XPending(d)) {
+				XNextEvent(d, &e);
+				if (e.type == Expose && !drew) {
+					XDrawRectangle(d, w, gc, 20, 20, 260, 120);
+					XDrawString(d, w, gc, 40, 80, "balloon linux mobile", 20);
+					XFlush(d);
+					drew = 1;
+				} else if (e.type == KeyPress) {
+					break;
+				}
+			} else {
+				if (drew) break;
+				usleep(100000);
+			}
 		}
+		im = XGetImage(d, w, 0, 0, 300, 160, AllPlanes, ZPixmap);
+		if (im) {
+			int x, y;
+			for (y = 0; y < im->height; y += 7)
+				for (x = 0; x < im->width; x += 7)
+					after += XGetPixel(im, x, y);
+			XDestroyImage(im);
+		}
+		f = fopen("/tmp/bl-xtest.pixels", "w");
+		if (f) {
+			fprintf(f, "drew=%d before=%lu after=%lu\n", drew, before, after);
+			fclose(f);
+		}
+		printf("bl-xtest: drew=%d after=%lu\n", drew, after);
 	}
 	XCloseDisplay(d);
 	return 0;
