@@ -219,7 +219,7 @@ mkdir -p "$P/xserver"
 cat > "$P/xserver/PKG.yml" <<'EOF'
 name: xserver
 version: 1.19.6
-release: 1
+release: 2
 desc: KDrive Xfbdev server only (no Xorg/Xvfb, no GL/DRI, no systemd)
 license: MIT
 arch: [armv4t, armv5te, armv6]
@@ -234,6 +234,33 @@ package: |
   make install DESTDIR="$PKGDIR"
   rm -rf "$PKGDIR/usr/share/doc" "$PKGDIR/usr/share/man"
 size_budget_kb: 8192
+EOF
+# musl has no __uid_t/__gid_t (glibc internals): standard uid_t/gid_t.
+mkdir -p "$P/xserver/patches"
+cat > "$P/xserver/patches/0001-musl-uid-gid-types.patch" <<'EOF'
+musl has no __uid_t/__gid_t (glibc internals): use the standard
+uid_t/gid_t. sys/types.h included explicitly (only sys/stat.h was).
+--- a/hw/kdrive/linux/linux.c
++++ b/hw/kdrive/linux/linux.c
+@@ -28,6 +28,7 @@
+  */
+ #include "kdrive.h"
+ #include <errno.h>
++#include <sys/types.h>
+ #include <linux/vt.h>
+ #include <linux/kd.h>
+ #include <sys/stat.h>
+@@ -66,8 +67,8 @@ LinuxCheckChown(const char *file)
+ {
+     struct stat st;
+-    __uid_t u;
+-    __gid_t g;
++    uid_t u;
++    gid_t g;
+     int r;
+ 
+     if (stat(file, &st) < 0)
+EOF
 EOF
 
 # --- xinit, xkbcomp ---

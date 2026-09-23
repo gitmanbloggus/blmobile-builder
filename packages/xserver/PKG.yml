@@ -1,6 +1,6 @@
 name: xserver
 version: 1.19.6
-release: 1
+release: 2
 desc: KDrive Xfbdev server only (no Xorg/Xvfb, no GL/DRI, no systemd)
 license: MIT
 arch: [armv4t, armv5te, armv6]

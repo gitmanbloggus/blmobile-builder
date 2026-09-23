@@ -1141,3 +1141,29 @@ iface usb0 inet static
 	netmask 255.255.255.0
 EOF
 echo "phase2 rest ok"
+
+# --- bpm 1.0.0 r1 (build-time copy from the external symlink; never vendored) ---
+mkdir -p "$P/bpm/files"
+printf 'http://192.168.0.200:8000\n' > "$P/bpm/files/repo"
+cat > "$P/bpm/PKG.yml" <<'PKGEOF'
+name: bpm
+version: 1.0.0
+release: 1
+desc: Balloon package manager (shell + busybox wget; tracks external repo at build time)
+license: MIT
+arch: [any]
+source: local
+sha256: skip
+depends: [busybox]
+makedepends: []
+build: |
+  [ -f "$BLROOT/bpm/bpm" ] || { echo "bpm: $BLROOT/bpm/bpm missing (symlink the bpm project at repo root)" >&2; exit 1; }
+  cp "$BLROOT/bpm/bpm" ./bpm
+  sh -n ./bpm
+  grep -q "getarch" ./bpm || { echo "bpm: copied file is not the bpm script" >&2; exit 1; }
+package: |
+  install -Dm755 bpm "$PKGDIR/usr/bin/bpm"
+  install -Dm644 "$PKGFILES/repo" "$PKGDIR/usr/share/bpm/config/repo"
+size_budget_kb: 256
+PKGEOF
+echo "bpm recipe ok"
