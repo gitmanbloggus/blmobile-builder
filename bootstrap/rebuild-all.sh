@@ -9,7 +9,7 @@ root="$(cd "$here/.." && pwd)"
 full=0; [ "${1:-}" = "--full" ] && full=1
 for s in 00-layout 10-toolchain-data 11-toolchain-scripts 12-patches \
          20-packages-core 21-packages-x 22-packages-desktop \
-         30-builder-board 31-final; do
+         30-builder-board 31-final 32-cli; do
   echo "=== $s ==="
   sh "$here/$s.sh" "$root"
 done

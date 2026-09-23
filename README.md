@@ -39,3 +39,17 @@ fastboot boot out/htc-dream/boot.img   # RAM-boot only, never flash (S-ON)
 - No glibc/systemd/Python in base. Kconfig never overrides device.yml.
 - fbcon stays ON (portrait, no rotation): backlight + on-screen logs
   are the boot-alive witnesses.
+
+## buildctl
+
+One frontend instead of bare make (variant always travels with the spec):
+
+```sh
+buildctl boards
+buildctl build htc-dream/fluxbox          # defconfig + rootfs + image
+buildctl build htc-dream kernel packages  # named steps (all = everything)
+buildctl install htc-dream/fluxbox /mnt/p3
+buildctl boot htc-dream/fluxbox           # fastboot boot (RAM only, never flash)
+buildctl ssh htc-dream
+buildctl serve 8000                       # host repo for on-device bpm over usb0
+```
