@@ -57,6 +57,7 @@ int main(void)
 	domount("proc", "/proc", "proc", 0, "nosuid,noexec,nodev");
 	domount("sysfs", "/sys", "sysfs", 0, "nosuid,noexec,nodev");
 	domount("devtmpfs", "/dev", "devtmpfs", 0, "mode=0755,nosuid");
+	mkdir("/dev/pts", 0755);
 	domount("devpts", "/dev/pts", "devpts", 0, "mode=0620,gid=5,nosuid,noexec");
 	/* Writable scratch: root arrives read-only (kernel default and our
 	 * initramfs both mount ro); hooks and status files need /tmp. */
