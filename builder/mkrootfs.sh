@@ -76,7 +76,7 @@ for p in $pkgs; do
 	done
 	: > "$bpmd/installed"
 done
-for d in proc sys dev dev/pts tmp root mnt var/tmp etc/rc.local.d root/.ssh var/log; do mkdir -p "$rfs/$d"; done
+for d in proc sys dev dev/pts tmp root mnt var/tmp var/lib/xkb etc/rc.local.d root/.ssh var/log; do mkdir -p "$rfs/$d"; done
 chmod 1777 "$rfs/tmp" "$rfs/var/tmp"
 chmod 700 "$rfs/root/.ssh"
 
