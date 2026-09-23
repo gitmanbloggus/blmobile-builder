@@ -245,7 +245,7 @@ uid_t/gid_t. sys/types.h included explicitly (only sys/stat.h was).
 --- a/hw/kdrive/linux/linux.c
 +++ b/hw/kdrive/linux/linux.c
 @@ -28,6 +28,7 @@
-  #endif
+ #endif
  #include "kdrive.h"
  #include <errno.h>
 +#include <sys/types.h>
