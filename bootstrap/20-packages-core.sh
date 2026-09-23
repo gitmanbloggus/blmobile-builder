@@ -575,6 +575,12 @@ depends: [busybox]
 makedepends: [loadkeys-host]
 build: |
   command -v loadkeys >/dev/null || { echo "bl-keymaps: host 'loadkeys' (kbd) required" >&2; exit 1; }
+  # Every code the board driver emits must be defined: loadkmap installs
+  # exactly what is in the map, omissions stay dead (Enter/Backspace/Alt
+  # lesson, Sep 2026). v3 set: 14 28 42 54 56 57 59 100 102 114 115 127 139 158 215 231.
+  for c in 1 14 15 28 29 42 54 56 57 58 59 97 100 102 114 115 127 139 158 215 231; do
+    grep -qE "^keycode +$c( |\t|=)" trout.kmap || { echo "bl-keymaps: keycode $c missing from trout.kmap" >&2; exit 1; }
+  done
   loadkeys -b trout.kmap > trout.bmap
   ls -l trout.bmap
 package: |
@@ -624,6 +630,36 @@ chmod +x "$P/bl-keymaps/files/10-keymap.sh"
 if [ -f /home/brewmasters/Projects/full-lenny-on-dream/rootfs/console/trout.kmap ]; then
 	cp /home/brewmasters/Projects/full-lenny-on-dream/rootfs/console/trout.kmap "$P/bl-keymaps/files/"
 	echo "trout.kmap copied"
+	# The full-lenny map covers letters/digits only. Every code the board
+	# driver emits must be defined: loadkmap installs exactly what's here,
+	# omissions stay dead (Enter/Backspace/Alt lesson, Sep 2026).
+	cat >> "$P/bl-keymaps/files/trout.kmap" <<'KMAPEOF'
+
+# --- control + phone keys (every code trout-keypad-v3 emits must be
+# defined: loadkmap installs exactly what's here, omissions stay dead) ---
+keycode   1 = Escape
+keycode  14 = Delete
+keycode  15 = Tab
+keycode  28 = Return
+keycode  29 = Control
+keycode  42 = Shift
+keycode  54 = Shift
+keycode  56 = Alt
+keycode  57 = space
+keycode  58 = Caps_Lock
+keycode  59 = F1
+keycode  97 = Control
+keycode 100 = AltGr
+keycode 102 = Home
+keycode 114 = F11
+keycode 115 = F12
+keycode 127 = Compose
+keycode 139 = F10
+keycode 158 = Escape
+keycode 215 = F8
+keycode 231 = F7
+KMAPEOF
+	echo "trout.kmap control keys appended"
 else
 	echo "trout.kmap MISSING (full-lenny tree not found)" >&2; exit 1
 fi

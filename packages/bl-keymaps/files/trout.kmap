@@ -200,3 +200,27 @@ keycode  43 = backslash bar
 	alt keycode  43 = bar
 	altgr keycode  43 = bar
 	shift alt keycode  43 = bar
+
+# --- control + phone keys (every code trout-keypad-v3 emits must be
+# defined: loadkmap installs exactly what's here, omissions stay dead) ---
+keycode   1 = Escape
+keycode  14 = Delete
+keycode  15 = Tab
+keycode  28 = Return
+keycode  29 = Control
+keycode  42 = Shift
+keycode  54 = Shift
+keycode  56 = Alt
+keycode  57 = space
+keycode  58 = Caps_Lock
+keycode  59 = F1
+keycode  97 = Control
+keycode 100 = AltGr
+keycode 102 = Home
+keycode 114 = F11
+keycode 115 = F12
+keycode 127 = Compose
+keycode 139 = F10
+keycode 158 = Escape
+keycode 215 = F8
+keycode 231 = F7

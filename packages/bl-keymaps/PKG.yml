@@ -10,6 +10,12 @@ depends: [busybox]
 makedepends: [loadkeys-host]
 build: |
   command -v loadkeys >/dev/null || { echo "bl-keymaps: host 'loadkeys' (kbd) required" >&2; exit 1; }
+  # Every code the board driver emits must be defined: loadkmap installs
+  # exactly what is in the map, omissions stay dead (Enter/Backspace/Alt
+  # lesson, Sep 2026). v3 set: 14 28 42 54 56 57 59 100 102 114 115 127 139 158 215 231.
+  for c in 1 14 15 28 29 42 54 56 57 58 59 97 100 102 114 115 127 139 158 215 231; do
+    grep -qE "^keycode +$c( |\t|=)" trout.kmap || { echo "bl-keymaps: keycode $c missing from trout.kmap" >&2; exit 1; }
+  done
   loadkeys -b trout.kmap > trout.bmap
   ls -l trout.bmap
 package: |
