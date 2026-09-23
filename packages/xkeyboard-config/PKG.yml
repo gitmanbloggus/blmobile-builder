@@ -1,6 +1,6 @@
 name: xkeyboard-config
 version: 2.41
-release: 1
+release: 2
 desc: XKB keyboard data (manual install; upstream needs intltool/meson)
 license: MIT
 arch: [any]
@@ -12,10 +12,30 @@ build: |
   for d in rules symbols types compat geometry keycodes; do
     [ -d "$d" ] || { echo "xkeyboard-config: missing $d" >&2; exit 1; }
   done
-  echo "xkeyboard-config: tree ok"
+  # The server reads merged rules files, not *.part sources: run upstream
+  # merge.py (stdout only; its --dest is broken upstream). Static parts in
+  # meson order + static compat parts (generated per-level parts are for
+  # exotic multi-layout only; skipped).
+  PARTS="0000-hdr.part 0001-lists.part 0004-R.m_k.part 0005-l1_k.part 0006-l_k.part 0007-o_k.part 0008-ml_g.part 0009-m_g.part 0011-mlv_s.part 0013-ml_s.part 0015-ml1_s.part 0018-ml2_s.part 0020-ml3_s.part 0022-ml4_s.part 0033-ml_c.part 0034-ml1_c.part 0035-m_t.part 0036-lo_s.part 0037-l1o_s.part 0038-l2o_s.part 0039-l3o_s.part 0040-l4o_s.part 0042-o_s.part 0043-o_c.part 0044-o_t.part compat/0028-lv_c.part compat/0029-l1v1_c.part compat/0030-l2v2_c.part compat/0031-l3v3_c.part compat/0032-l4v4_c.part compat/0041-o_s.part"
+  for r in base evdev; do
+    files=""
+    files="$files rules/0000-hdr.part rules/0001-lists.part"
+    files="$files rules/0002-$r.lists.part rules/0004-$r.m_k.part"
+    for p in $PARTS; do
+      case "$p" in 0000*|0001*|0002*|0004*) continue ;; esac
+      [ -f "rules/$p" ] || { echo "xkeyboard-config: missing part rules/$p" >&2; exit 1; }
+      files="$files rules/$p"
+    done
+    files="$files rules/0026-$r.m_s.part rules/0027-$r.ml_s1.part"
+    # shellcheck disable=SC2086
+    python3 rules/merge.py $files > "$r" || exit 1
+    grep -q "pc105\|=.*evdev" "$r" || echo "xkeyboard-config: WARNING $r looks thin" >&2
+  done
+  ls -la base evdev
 package: |
-  mkdir -p "$PKGDIR/usr/share/X11/xkb"
-  for d in rules symbols types compat geometry keycodes; do
+  mkdir -p "$PKGDIR/usr/share/X11/xkb/rules"
+  for d in symbols types compat geometry keycodes; do
     cp -r "$d" "$PKGDIR/usr/share/X11/xkb/"
   done
+  cp base evdev README "$PKGDIR/usr/share/X11/xkb/rules/"
 size_budget_kb: 4096
