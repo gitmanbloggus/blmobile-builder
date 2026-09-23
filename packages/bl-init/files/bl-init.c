@@ -78,22 +78,53 @@ int main(void)
 		 * empty tmpfs, so populate it via busybox mdev. */
 		system("mdev -s 2>/dev/null || /bin/busybox mdev -s 2>/dev/null");
 	}
-	/* mdev is unreliable here; the critical nodes are static. Run mdev
-	 * unconditionally for the dynamic ones (input events, tty VTs, fb)
-	 * and mknod what headless/X logins need regardless. */
+	/* mdev is unreliable here, so every node that matters is created
+	 * statically below (plus an mdev pass for anything dynamic). */
 	system("mdev -s 2>/dev/null || /bin/busybox mdev -s 2>/dev/null");
-	mknod("/dev/urandom", S_IFCHR | 0600, makedev(1, 9));
-	mknod("/dev/random", S_IFCHR | 0600, makedev(1, 8));
-	mknod("/dev/null", S_IFCHR | 0666, makedev(1, 3));
-	mknod("/dev/zero", S_IFCHR | 0666, makedev(1, 5));
-	mknod("/dev/ptmx", S_IFCHR | 0666, makedev(5, 2));
-	mknod("/dev/tty", S_IFCHR | 0666, makedev(5, 0));
-	mknod("/dev/tty0", S_IFCHR | 0620, makedev(4, 0));
-	mknod("/dev/tty1", S_IFCHR | 0620, makedev(4, 1));
-	mknod("/dev/tty2", S_IFCHR | 0620, makedev(4, 2));
-	mknod("/dev/tty3", S_IFCHR | 0620, makedev(4, 3));
-	mknod("/dev/console", S_IFCHR | 0600, makedev(5, 1));
-	mknod("/dev/fb0", S_IFCHR | 0660, makedev(29, 0));
+	{
+		static const struct { const char *n; int blk; mode_t m; int ma, mi; } t[] = {
+			/* mem/misc */
+			{ "mem", 0, 0640, 1, 1 }, { "kmem", 0, 0640, 1, 2 },
+			{ "null", 0, 0666, 1, 3 }, { "port", 0, 0640, 1, 4 },
+			{ "zero", 0, 0666, 1, 5 }, { "full", 0, 0666, 1, 7 },
+			{ "random", 0, 0666, 1, 8 }, { "urandom", 0, 0666, 1, 9 },
+			{ "kmsg", 0, 0644, 1, 11 },
+			/* pty / console / VTs */
+			{ "ptmx", 0, 0666, 5, 2 }, { "tty", 0, 0666, 5, 0 },
+			{ "console", 0, 0600, 5, 1 },
+			{ "mice", 0, 0644, 10, 63 }, { "fuse", 0, 0666, 10, 229 },
+			/* framebuffer */
+			{ "fb0", 0, 0660, 29, 0 },
+			/* SD/MMC (keep root + siblings present even if mdev sulks) */
+			{ "mmcblk0", 1, 0660, 179, 0 }, { "mmcblk0p1", 1, 0660, 179, 1 },
+			{ "mmcblk0p2", 1, 0660, 179, 2 }, { "mmcblk0p3", 1, 0660, 179, 3 },
+		};
+		char p[64];
+		unsigned i, k;
+		for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+			snprintf(p, sizeof p, "/dev/%s", t[i].n);
+			mknod(p, (t[i].blk ? S_IFBLK : S_IFCHR) | t[i].m,
+			      makedev(t[i].ma, t[i].mi));
+		}
+		mkdir("/dev/input", 0755);
+		mkdir("/dev/pts", 0755);
+		for (k = 0; k < 64; k++) { /* all VTs: X takes a fresh one */
+			snprintf(p, sizeof p, "/dev/tty%u", k);
+			mknod(p, S_IFCHR | 0620, makedev(4, k));
+		}
+		for (k = 0; k < 4; k++) { /* serial */
+			snprintf(p, sizeof p, "/dev/ttyS%u", k);
+			mknod(p, S_IFCHR | 0620, makedev(4, 64 + k));
+		}
+		for (k = 0; k < 8; k++) { /* loop */
+			snprintf(p, sizeof p, "/dev/loop%u", k);
+			mknod(p, S_IFBLK | 0660, makedev(7, k));
+		}
+		for (k = 0; k < 8; k++) { /* input events (trout: 5, minors 64+) */
+			snprintf(p, sizeof p, "/dev/input/event%u", k);
+			mknod(p, S_IFCHR | 0660, makedev(13, 64 + k));
+		}
+	}
 	consolesetup();
 	printf("\nballoon linux mobile — /etc/rc.local next\n");
 	if (access("/etc/rc.local", X_OK) == 0)
