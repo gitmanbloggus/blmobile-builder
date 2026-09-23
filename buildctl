@@ -6,7 +6,7 @@
 #     steps: toolchain kernel packages rootfs image all
 #     default steps (fast): defconfig rootfs image
 #     'all' = toolchain kernel packages rootfs image (hours)
-#   buildctl install <board>[/variant] <mnt>          extract rootfs.tar.gz to mounted p3
+#   buildctl install <board>[/variant] [--clean] <mnt> extract rootfs.tar.gz to mounted p3
 #   buildctl boot <board>[/variant]                   fastboot boot the boot.img (RAM-boot, never flash)
 #   buildctl ssh <board>                              ssh to the board over usb0
 #   buildctl serve [port]                             serve packages/repo over HTTP (for on-device bpm)
@@ -93,12 +93,18 @@ cmd_build() {
 }
 
 cmd_install() {
-	[ $# -eq 2 ] || die "usage: buildctl install <board>[/variant] <mountpoint>"
-	parse_spec "$1"
-	mnt="$2"
+	[ $# -ge 2 ] || die "usage: buildctl install <board>[/variant] [--clean] <mountpoint>"
+	parse_spec "$1"; shift
+	clean=0
+	[ "${1:-}" = "--clean" ] && { clean=1; shift; }
+	mnt="$1"
 	[ -d "$mnt" ] || die "$mnt is not a directory (mount p3 first)"
 	[ -f "$OUT/rootfs.tar.gz" ] || die "no $OUT/rootfs.tar.gz (build first)"
-	tar -xzpf "$OUT/rootfs.tar.gz" -C "$mnt" --strip-components=1
+	if [ "$clean" -eq 1 ]; then
+		echo "buildctl: emptying $mnt (keeping lost+found)"
+		find "$mnt" -mindepth 1 -maxdepth 1 ! -name 'lost+found' -exec rm -rf {} +
+	fi
+	tar -xzpf "$OUT/rootfs.tar.gz" -C "$mnt" --strip-components=1 --overwrite
 	sync
 	echo "buildctl: installed $OUT/rootfs.tar.gz -> $mnt"
 }
