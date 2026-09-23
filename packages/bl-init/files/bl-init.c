@@ -78,9 +78,22 @@ int main(void)
 		 * empty tmpfs, so populate it via busybox mdev. */
 		system("mdev -s 2>/dev/null || /bin/busybox mdev -s 2>/dev/null");
 	}
-	/* mdev is unreliable here; the critical nodes are static. */
+	/* mdev is unreliable here; the critical nodes are static. Run mdev
+	 * unconditionally for the dynamic ones (input events, tty VTs, fb)
+	 * and mknod what headless/X logins need regardless. */
+	system("mdev -s 2>/dev/null || /bin/busybox mdev -s 2>/dev/null");
 	mknod("/dev/urandom", S_IFCHR | 0600, makedev(1, 9));
 	mknod("/dev/random", S_IFCHR | 0600, makedev(1, 8));
+	mknod("/dev/null", S_IFCHR | 0666, makedev(1, 3));
+	mknod("/dev/zero", S_IFCHR | 0666, makedev(1, 5));
+	mknod("/dev/ptmx", S_IFCHR | 0666, makedev(5, 2));
+	mknod("/dev/tty", S_IFCHR | 0666, makedev(5, 0));
+	mknod("/dev/tty0", S_IFCHR | 0620, makedev(4, 0));
+	mknod("/dev/tty1", S_IFCHR | 0620, makedev(4, 1));
+	mknod("/dev/tty2", S_IFCHR | 0620, makedev(4, 2));
+	mknod("/dev/tty3", S_IFCHR | 0620, makedev(4, 3));
+	mknod("/dev/console", S_IFCHR | 0600, makedev(5, 1));
+	mknod("/dev/fb0", S_IFCHR | 0660, makedev(29, 0));
 	consolesetup();
 	printf("\nballoon linux mobile — /etc/rc.local next\n");
 	if (access("/etc/rc.local", X_OK) == 0)
