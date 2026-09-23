@@ -219,7 +219,7 @@ mkdir -p "$P/xserver"
 cat > "$P/xserver/PKG.yml" <<'EOF'
 name: xserver
 version: 1.19.6
-release: 2
+release: 3
 desc: KDrive Xfbdev server only (no Xorg/Xvfb, no GL/DRI, no systemd)
 license: MIT
 arch: [armv4t, armv5te, armv6]
@@ -233,6 +233,8 @@ build: |
 package: |
   make install DESTDIR="$PKGDIR"
   rm -rf "$PKGDIR/usr/share/doc" "$PKGDIR/usr/share/man"
+  # xinit execs a server named "X": point it at KDrive Xfbdev.
+  ln -sf Xfbdev "$PKGDIR/usr/bin/X"
 size_budget_kb: 8192
 EOF
 # musl has no __uid_t/__gid_t (glibc internals): standard uid_t/gid_t.
@@ -243,7 +245,7 @@ uid_t/gid_t. sys/types.h included explicitly (only sys/stat.h was).
 --- a/hw/kdrive/linux/linux.c
 +++ b/hw/kdrive/linux/linux.c
 @@ -28,6 +28,7 @@
-  */
+  #endif
  #include "kdrive.h"
  #include <errno.h>
 +#include <sys/types.h>
@@ -260,7 +262,6 @@ uid_t/gid_t. sys/types.h included explicitly (only sys/stat.h was).
      int r;
  
      if (stat(file, &st) < 0)
-EOF
 EOF
 
 # --- xinit, xkbcomp ---

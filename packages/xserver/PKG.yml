@@ -1,6 +1,6 @@
 name: xserver
 version: 1.19.6
-release: 2
+release: 3
 desc: KDrive Xfbdev server only (no Xorg/Xvfb, no GL/DRI, no systemd)
 license: MIT
 arch: [armv4t, armv5te, armv6]
@@ -14,4 +14,6 @@ build: |
 package: |
   make install DESTDIR="$PKGDIR"
   rm -rf "$PKGDIR/usr/share/doc" "$PKGDIR/usr/share/man"
+  # xinit execs a server named "X": point it at KDrive Xfbdev.
+  ln -sf Xfbdev "$PKGDIR/usr/bin/X"
 size_budget_kb: 8192
