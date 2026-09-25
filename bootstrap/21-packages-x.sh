@@ -547,7 +547,7 @@ mkdir -p "$P/bl-xtest/files"
 cat > "$P/bl-xtest/PKG.yml" <<'EOF'
 name: bl-xtest
 version: 0.1.0
-release: 6
+release: 7
 desc: Minimal X client to validate Xfbdev (box + text, exits on key)
 license: MIT
 arch: [armv4t, armv5te, armv6]
@@ -632,11 +632,11 @@ int main(int argc, char **argv)
 		STEP("fill-rect", XFillRectangle(d, w, gc, 30, 30, 100, 60));
 		STEP("fill-arc", XFillArc(d, w, gc, 150, 30, 80, 60, 0, 360 * 64));
 		STEP("copy-area", XCopyArea(d, w, w, gc, 30, 30, 100, 60, 140, 90));
-		STEP("lines", XDrawLines(d, w, gc, CoordModeOrigin, (XPoint[]){{10,140},{150,140},{150,100}}, 3));
+		STEP("lines", XDrawLines(d, w, gc, (XPoint[]){{10,140},{150,140},{150,100}}, 3, CoordModeOrigin));
 		STEP("fill-poly", XFillPolygon(d, w, gc, Complex, CoordModeOrigin, (XPoint[]){{200,100},{260,100},{230,140}}, 3));
 		STEP("point-single", XDrawPoint(d, w, gc, 50, 50));
-		STEP("points-triple-origin", XDrawPoints(d, w, gc, CoordModeOrigin, (XPoint[]){{10,10},{20,20},{30,10}}, 3));
-		STEP("points-triple-prev", XDrawPoints(d, w, gc, CoordModePrevious, (XPoint[]){{10,10},{10,10},{10,0}}, 3));
+		STEP("points-triple-origin", XDrawPoints(d, w, gc, (XPoint[]){{10,10},{20,20},{30,10}}, 3, CoordModeOrigin));
+		STEP("points-triple-prev", XDrawPoints(d, w, gc, (XPoint[]){{10,10},{10,10},{10,0}}, 3, CoordModePrevious));
 #undef STEP
 		XCloseDisplay(d);
 		return 0;
