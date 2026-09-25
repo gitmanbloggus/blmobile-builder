@@ -19,6 +19,9 @@ cat > "$root/buildctl" <<'EOF'
 #   buildctl boot <board>[/variant]                   boot it: fastboot boot (trout), qemu-system-arm (qemu)
 #   buildctl ssh <board>                              ssh to the board over usb0
 #   buildctl serve [port]                             serve packages/repo over HTTP (for on-device bpm)
+#   buildctl init [--full]                            fetch toolchain + binary files, verify setup
+#     default: kernel trees, AOSP prebuilt, sha-pinned images; report blobs
+#     --full: also build the musl cross toolchain (hours)
 #
 # Variant is part of the spec (htc-dream/fluxbox) and travels with every
 # sub-command — no more bare `make rootfs` clobbering the wrong out/ dir.
@@ -186,6 +189,120 @@ cmd_serve() {
 	exec python3 -m http.server "$port" -d "$ROOT/packages/repo"
 }
 
+# ---- init: first-time setup (stub) ----
+# Pulls everything `build` needs that is not in git: kernel trees,
+# the AOSP kernel toolchain, and sha-pinned prebuilt images; checks
+# the musl cross (built only with --full). Extract-only blobs in
+# bin/ are reported, never downloaded.
+init_have() { command -v "$1" >/dev/null 2>&1; }
+
+init_dl() { # <url> <dest>: curl preferred, wget fallback
+	if init_have curl; then curl -fsSL -o "$2" "$1"; else wget -q -O "$2" "$1"; fi
+}
+
+# verify one sha-pinned file; fetch from origin (file URL or dir) if missing/bad
+init_pinned() { # <relpath> <sha256> <origin>
+	irel="$1"; iwant="$2"; iorg="$3"
+	if [ -f "$ROOT/$irel" ]; then
+		igot="$(sha256sum "$ROOT/$irel" | awk '{print $1}')"
+		if [ "$igot" = "$iwant" ]; then echo "buildctl: ok $irel"; return 0; fi
+		echo "buildctl: SHA256 mismatch $irel (have $igot) — refetching"
+	else
+		echo "buildctl: missing $irel — fetching"
+	fi
+	if [ -z "$iorg" ]; then
+		echo "buildctl: no origin recorded for $irel (extract from device)" >&2; return 1
+	fi
+	ibase="$(basename "$irel")"
+	itmp="$ROOT/$irel.dl$$"
+	mkdir -p "$(dirname "$ROOT/$irel")"
+	for iurl in "$iorg" "$iorg/$ibase"; do
+		echo "buildctl: trying $iurl"
+		if init_dl "$iurl" "$itmp" 2>/dev/null; then
+			igot="$(sha256sum "$itmp" | awk '{print $1}')"
+			if [ "$igot" = "$iwant" ]; then
+				mv "$itmp" "$ROOT/$irel"; echo "buildctl: ok $irel"; return 0
+			fi
+			echo "buildctl: bad sha256 from $iurl" >&2
+		fi
+	done
+	rm -f "$itmp"
+	echo "buildctl: FAILED $irel — fetch by hand from $iorg (want sha256 $iwant)" >&2
+	return 1
+}
+
+cmd_init() {
+	full=0
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--full) full=1; shift ;;
+			*) die "usage: buildctl init [--full]" ;;
+		esac
+	done
+	echo "== buildctl init =="
+	# 1. host tools
+	miss=""
+	for t in git make awk patch perl tar sha256sum; do
+		init_have "$t" || miss="$miss $t"
+	done
+	if init_have curl || init_have wget; then :; else miss="$miss curl-or-wget"; fi
+	if init_have cc || init_have gcc; then :; else miss="$miss cc/gcc"; fi
+	[ -z "$miss" ] || die "missing host tools:$miss"
+	echo "buildctl: host tools ok"
+	# 2. kernel trees + AOSP prebuilt kernel toolchain.
+	# Guarded: one bad repo must not abort the whole setup — the
+	# verification steps below report exactly what is still missing.
+	rc=0
+	sh "$ROOT/toolchain/fetch.sh" || { echo "buildctl: fetch.sh FAILED (see above) — continuing" >&2; rc=1; }
+	# 3. sha-pinned prebuilt images (kind: prebuilt in kernel-refs.yml).
+	# NOTE: via tempfile, not a pipe — `rc=1` inside a pipeline would
+	# die in a subshell and never reach the parent (POSIX sh, no lastpipe).
+	prelist="${TMPDIR:-/tmp}/buildctl-init-$$.list"
+	awk '
+		function emit() { if (kind == "prebuilt") print img "|" isha "|" mod "|" msha "|" org }
+		/^  - id: / { emit(); kind=""; img=""; isha=""; mod=""; msha=""; org="" }
+		/^    kind: / { kind=$2 }
+		/^    image: / { img=$2 }
+		/^    image_sha256: / { isha=$2 }
+		/^    modules: / { mod=$2 }
+		/^    modules_sha256: / { msha=$2 }
+		/^    origin: / { org=$2 }
+		END { emit() }
+	' "$ROOT/toolchain/kernel-refs.yml" > "$prelist"
+	while IFS='|' read -r img isha mod msha org; do
+		[ -n "$img" ] || continue
+		init_pinned "$img" "$isha" "$org" || rc=1
+		if [ -n "$mod" ]; then init_pinned "$mod" "$msha" "$org" || rc=1; fi
+	done < "$prelist"
+	rm -f "$prelist"
+	# 4. musl cross (hours to build — only with --full)
+	musl="$ROOT/toolchain/prefix/gcc-4.9-musl-armv5te/bin/arm-linux-musleabi-gcc"
+	if [ -x "$musl" ]; then
+		echo "buildctl: ok musl cross ($("$musl" -dumpversion 2>/dev/null || echo version-unknown))"
+	elif [ "$full" -eq 1 ]; then
+		sh "$ROOT/toolchain/build-toolchain.sh"
+	else
+		echo "buildctl: musl cross MISSING (toolchain/prefix/gcc-4.9-musl-armv5te)" >&2
+		echo "buildctl: run 'buildctl init --full' to build it (hours), or install" >&2
+		echo "buildctl: a musl-cross-make tree there — see toolchain/toolchains.yml" >&2
+		rc=1
+	fi
+	# 5. extract-only blobs: report, never download
+	for b in "$ROOT"/bin/*/*/BLOB.yml; do
+		[ -f "$b" ] || continue
+		echo "buildctl: blob $(sed -n 's/^name: //p' "$b" | head -n1) extract-only (see ${b#$ROOT/})"
+	done
+	# 6. env smoke test per arch tier
+	for a in armv4t armv5te armv6; do
+		if sh "$ROOT/toolchain/env.sh" --arch "$a" >/dev/null 2>&1; then
+			echo "buildctl: env $a ok"
+		else
+			echo "buildctl: env $a incomplete (toolchain missing?)" >&2
+		fi
+	done
+	if [ "$rc" -eq 0 ]; then echo "buildctl: init complete"; else die "init incomplete (see above)"; fi
+}
+
 cmd="${1:-help}"; shift || true
 case "$cmd" in
 	boards) cmd_boards "$@" ;;
@@ -194,7 +311,8 @@ case "$cmd" in
 	boot) cmd_boot "$@" ;;
 	ssh) cmd_ssh "$@" ;;
 	serve) cmd_serve "$@" ;;
-	help|--help|-h) sed -n '2,15p' "$0" ;;
+	init) cmd_init "$@" ;;
+	help|--help|-h) sed -n '2,18p' "$0" ;;
 	*) die "unknown command: $cmd (try: buildctl help)" ;;
 esac
 EOF

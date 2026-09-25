@@ -47,7 +47,7 @@ EOF
 cat > "$root/toolchain/kernel-refs.yml" <<'EOF'
 kernels:
   - id: versatile-2.6.32
-    repo: https://github.com/torvalds/linux
+    repo: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
     branch: v2.6.32.27
     tag_or_sha: v2.6.32.27
     base_defconfig: versatile_defconfig

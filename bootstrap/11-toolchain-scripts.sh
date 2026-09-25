@@ -52,7 +52,7 @@ toolchains:
 ```yaml
 kernels:
   - id: versatile-2.6.32
-    repo: https://github.com/torvalds/linux
+    repo: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
     branch: v2.6.32.27
     tag_or_sha: v2.6.32.27
     headers_pkg: linux-headers-2.6.32-versatile
