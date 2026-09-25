@@ -19,6 +19,7 @@ cat > "$root/buildctl" <<'EOF'
 #   buildctl boot <board>[/variant]                   boot it: fastboot boot (trout), qemu-system-arm (qemu)
 #   buildctl ssh <board>                              ssh to the board over usb0
 #   buildctl serve [port]                             serve packages/repo over HTTP (for on-device bpm)
+#   buildctl enable-internet [--iface IF] [--no-nat]  USB link + NAT sharing (host .200, phone .202)
 #   buildctl init [--full]                            fetch toolchain + binary files, verify setup
 #     default: kernel trees, AOSP prebuilt, sha-pinned images; report blobs
 #     --full: also build the musl cross toolchain (hours)
@@ -189,6 +190,188 @@ cmd_serve() {
 	exec python3 -m http.server "$port" -d "$ROOT/packages/repo"
 }
 
+# Port of full-lenny scripts/62-usb-net-connect.sh (bash -> POSIX sh),
+# plus the NAT sharing Lenny never had: with --nat (default), the host
+# forwards + masquerades so the phone reaches the internet (the device
+# side sets default-via-.200 + DNS in 20-usbnet.sh).
+cmd_enable_internet() {
+	phone="192.168.0.202"; ipaddr="192.168.0.200/24"; iface=""; nat=1
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--host) phone="$2"; shift 2 ;;
+			--ip) ipaddr="$2"; shift 2 ;;
+			--iface) iface="$2"; shift 2 ;;
+			--no-nat) nat=0; shift ;;
+			-h|--help) echo "usage: buildctl enable-internet [--host IP] [--ip CIDR] [--iface IF] [--no-nat]"; return 0 ;;
+			*) die "usage: buildctl enable-internet [--host IP] [--ip CIDR] [--iface IF] [--no-nat]" ;;
+		esac
+	done
+	command -v ip >/dev/null || die "host 'ip' tool missing"
+	if [ -z "$iface" ]; then
+		# candidates: dream0 (udev) first, then USB-looking NICs
+		cands=""
+		for c in $(ip -o link show | awk -F': ' '{print $2}'); do
+			case "$c" in lo|docker*|br-*|virbr*|vnet*|wlp*) continue ;; esac
+			case "$c" in dream0) cands="dream0 $cands" ;; enp*|enx*|usb*|eth*) cands="$cands $c" ;; esac
+		done
+		[ -n "$cands" ] || die "no candidate interfaces (phone plugged in, g_ether loaded?)"
+		i=1
+		for c in $cands; do
+			st="$(ip -o link show "$c" 2>/dev/null | grep -oE 'state [A-Z]+' || echo 'state ?')"
+			echo "  [$i] $c ($st)"
+			i=$((i + 1))
+		done
+		printf 'Pick interface: '
+		read -r pick || pick=""
+		case "$pick" in ''|*[!0-9]*) die "invalid pick" ;; esac
+		i=1
+		for c in $cands; do
+			if [ "$i" -eq "$pick" ]; then iface="$c"; break; fi
+			i=$((i + 1))
+		done
+		[ -n "$iface" ] || die "invalid pick"
+	fi
+	echo "buildctl: using $iface"
+	if command -v nmcli >/dev/null 2>&1; then
+		sudo nmcli device set "$iface" managed no 2>/dev/null || true
+	fi
+	sudo ip addr flush dev "$iface"
+	sudo ip addr add "$ipaddr" dev "$iface"
+	sudo ip link set "$iface" up
+	ip -o -4 addr show "$iface"
+	if ! ping -c2 -W2 "$phone" >/dev/null 2>&1; then
+		die "no reply from $phone (on phone: modprobe g_ether, check usb0)"
+	fi
+	echo "buildctl: phone reachable at $phone"
+	if [ "$nat" -eq 1 ]; then
+		up="$(ip route show default 2>/dev/null | awk '{print $5}' | head -n1)"
+		[ -n "$up" ] || die "no default route (no uplink to share)"
+		echo "buildctl: sharing $up -> $iface"
+		echo 1 | sudo tee /proc/sys/net/ipv4/ip_forward >/dev/null
+		sudo iptables -t nat -C POSTROUTING -o "$up" -j MASQUERADE 2>/dev/null \
+			|| sudo iptables -t nat -A POSTROUTING -o "$up" -j MASQUERADE
+		sudo iptables -C FORWARD -i "$iface" -o "$up" -j ACCEPT 2>/dev/null \
+			|| sudo iptables -A FORWARD -i "$iface" -o "$up" -j ACCEPT
+		sudo iptables -C FORWARD -i "$up" -o "$iface" -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null \
+			|| sudo iptables -A FORWARD -i "$up" -o "$iface" -m state --state RELATED,ESTABLISHED -j ACCEPT
+		echo "buildctl: NAT on. On phone: ping 9.9.9.9"
+	fi
+}
+
+# ---- init: first-time setup (stub) ----
+# Pulls everything `build` needs that is not in git: kernel trees,
+# the AOSP kernel toolchain, and sha-pinned prebuilt images; checks
+# the musl cross (built only with --full). Extract-only blobs in
+# bin/ are reported, never downloaded.
+init_have() { command -v "$1" >/dev/null 2>&1; }
+
+init_dl() { # <url> <dest>: curl preferred, wget fallback
+	if init_have curl; then curl -fsSL -o "$2" "$1"; else wget -q -O "$2" "$1"; fi
+}
+
+# verify one sha-pinned file; fetch from origin (file URL or dir) if missing/bad
+init_pinned() { # <relpath> <sha256> <origin>
+	irel="$1"; iwant="$2"; iorg="$3"
+	if [ -f "$ROOT/$irel" ]; then
+		igot="$(sha256sum "$ROOT/$irel" | awk '{print $1}')"
+		if [ "$igot" = "$iwant" ]; then echo "buildctl: ok $irel"; return 0; fi
+		echo "buildctl: SHA256 mismatch $irel (have $igot) — refetching"
+	else
+		echo "buildctl: missing $irel — fetching"
+	fi
+	if [ -z "$iorg" ]; then
+		echo "buildctl: no origin recorded for $irel (extract from device)" >&2; return 1
+	fi
+	ibase="$(basename "$irel")"
+	itmp="$ROOT/$irel.dl$$"
+	mkdir -p "$(dirname "$ROOT/$irel")"
+	for iurl in "$iorg" "$iorg/$ibase"; do
+		echo "buildctl: trying $iurl"
+		if init_dl "$iurl" "$itmp" 2>/dev/null; then
+			igot="$(sha256sum "$itmp" | awk '{print $1}')"
+			if [ "$igot" = "$iwant" ]; then
+				mv "$itmp" "$ROOT/$irel"; echo "buildctl: ok $irel"; return 0
+			fi
+			echo "buildctl: bad sha256 from $iurl" >&2
+		fi
+	done
+	rm -f "$itmp"
+	echo "buildctl: FAILED $irel — fetch by hand from $iorg (want sha256 $iwant)" >&2
+	return 1
+}
+
+cmd_init() {
+	full=0
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--full) full=1; shift ;;
+			*) die "usage: buildctl init [--full]" ;;
+		esac
+	done
+	echo "== buildctl init =="
+	# 1. host tools
+	miss=""
+	for t in git make awk patch perl tar sha256sum; do
+		init_have "$t" || miss="$miss $t"
+	done
+	if init_have curl || init_have wget; then :; else miss="$miss curl-or-wget"; fi
+	if init_have cc || init_have gcc; then :; else miss="$miss cc/gcc"; fi
+	[ -z "$miss" ] || die "missing host tools:$miss"
+	echo "buildctl: host tools ok"
+	# 2. kernel trees + AOSP prebuilt kernel toolchain.
+	# Guarded: one bad repo must not abort the whole setup — the
+	# verification steps below report exactly what is still missing.
+	rc=0
+	sh "$ROOT/toolchain/fetch.sh" || { echo "buildctl: fetch.sh FAILED (see above) — continuing" >&2; rc=1; }
+	# 3. sha-pinned prebuilt images (kind: prebuilt in kernel-refs.yml).
+	# NOTE: via tempfile, not a pipe — `rc=1` inside a pipeline would
+	# die in a subshell and never reach the parent (POSIX sh, no lastpipe).
+	prelist="${TMPDIR:-/tmp}/buildctl-init-$$.list"
+	awk '
+		function emit() { if (kind == "prebuilt") print img "|" isha "|" mod "|" msha "|" org }
+		/^  - id: / { emit(); kind=""; img=""; isha=""; mod=""; msha=""; org="" }
+		/^    kind: / { kind=$2 }
+		/^    image: / { img=$2 }
+		/^    image_sha256: / { isha=$2 }
+		/^    modules: / { mod=$2 }
+		/^    modules_sha256: / { msha=$2 }
+		/^    origin: / { org=$2 }
+		END { emit() }
+	' "$ROOT/toolchain/kernel-refs.yml" > "$prelist"
+	while IFS='|' read -r img isha mod msha org; do
+		[ -n "$img" ] || continue
+		init_pinned "$img" "$isha" "$org" || rc=1
+		if [ -n "$mod" ]; then init_pinned "$mod" "$msha" "$org" || rc=1; fi
+	done < "$prelist"
+	rm -f "$prelist"
+	# 4. musl cross (hours to build — only with --full)
+	musl="$ROOT/toolchain/prefix/gcc-4.9-musl-armv5te/bin/arm-linux-musleabi-gcc"
+	if [ -x "$musl" ]; then
+		echo "buildctl: ok musl cross ($("$musl" -dumpversion 2>/dev/null || echo version-unknown))"
+	elif [ "$full" -eq 1 ]; then
+		sh "$ROOT/toolchain/build-toolchain.sh"
+	else
+		echo "buildctl: musl cross MISSING (toolchain/prefix/gcc-4.9-musl-armv5te)" >&2
+		echo "buildctl: run 'buildctl init --full' to build it (hours), or install" >&2
+		echo "buildctl: a musl-cross-make tree there — see toolchain/toolchains.yml" >&2
+		rc=1
+	fi
+	# 5. extract-only blobs: report, never download
+	for b in "$ROOT"/bin/*/*/BLOB.yml; do
+		[ -f "$b" ] || continue
+		echo "buildctl: blob $(sed -n 's/^name: //p' "$b" | head -n1) extract-only (see ${b#$ROOT/})"
+	done
+	# 6. env smoke test per arch tier
+	for a in armv4t armv5te armv6; do
+		if sh "$ROOT/toolchain/env.sh" --arch "$a" >/dev/null 2>&1; then
+			echo "buildctl: env $a ok"
+		else
+			echo "buildctl: env $a incomplete (toolchain missing?)" >&2
+		fi
+	done
+	if [ "$rc" -eq 0 ]; then echo "buildctl: init complete"; else die "init incomplete (see above)"; fi
+}
+
 # ---- init: first-time setup (stub) ----
 # Pulls everything `build` needs that is not in git: kernel trees,
 # the AOSP kernel toolchain, and sha-pinned prebuilt images; checks
@@ -311,6 +494,7 @@ case "$cmd" in
 	boot) cmd_boot "$@" ;;
 	ssh) cmd_ssh "$@" ;;
 	serve) cmd_serve "$@" ;;
+	enable-internet) cmd_enable_internet "$@" ;;
 	init) cmd_init "$@" ;;
 	help|--help|-h) sed -n '2,18p' "$0" ;;
 	*) die "unknown command: $cmd (try: buildctl help)" ;;

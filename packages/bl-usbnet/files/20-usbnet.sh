@@ -18,4 +18,11 @@ ifup usb0 2>/dev/null || {
 	ip addr add 192.168.0.202/24 dev usb0 2>/dev/null
 	ip link set usb0 up 2>/dev/null
 }
+# Internet via host (see buildctl enable-internet): default route out usb0
+# to the host (.200) + public DNS. Harmless when the host shares nothing.
+ip route replace default via 192.168.0.200 dev usb0 2>/dev/null || \
+	ip route add default via 192.168.0.200 dev usb0 2>/dev/null || true
+if [ ! -s /etc/resolv.conf ]; then
+	echo "nameserver 9.9.9.9" > /etc/resolv.conf
+fi
 echo "usbnet: $(ip -o addr show usb0 2>/dev/null | head -n1)" > /tmp/usbnet.status
