@@ -1,6 +1,6 @@
 name: bl-xtest
 version: 0.1.0
-release: 3
+release: 4
 desc: Minimal X client to validate Xfbdev (box + text, exits on key)
 license: MIT
 arch: [armv4t, armv5te, armv6]
