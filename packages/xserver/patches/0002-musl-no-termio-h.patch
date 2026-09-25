@@ -1,0 +1,14 @@
+musl has no legacy <termio.h> (only termios.h); nothing on this path
+uses struct termio anyway (all users take struct termios), so take the
+termios.h branch on non-glibc Linux.
+--- a/hw/xfree86/os-support/xf86_OSlib.h
++++ b/hw/xfree86/os-support/xf86_OSlib.h
+@@ -178,7 +178,7 @@
+ #include <sys/types.h>
+ #include <assert.h>
+ 
+-#ifdef __linux__
++#if defined(__linux__) && defined(__GLIBC__)
+ #include <termio.h>
+ #else                           /* __GLIBC__ */
+ #include <termios.h>

@@ -83,7 +83,7 @@ genlib libxrender libxrender 0.9.10 https://www.x.org/releases/individual/lib/li
 genlib pixman pixman 0.40.0 https://www.cairographics.org/releases/pixman-0.40.0.tar.gz 6d200dec3740d9ec4ec8d1180e25779c00bc749f94278c8b9021f5534db223fc "Pixel manipulation library, last autotools release" "" "--disable-arm-neon --disable-arm-simd --disable-gtk"
 genlib freetype freetype 2.13.2 https://download.savannah.gnu.org/releases/freetype/freetype-2.13.2.tar.gz 1ac27e16c134a7f2ccea177faba19801131116fd682efc1f5737037c5db224b5 "Font rasterizer (no harfbuzz/brotli/bzip2)" "zlib, libpng" "--without-harfbuzz --without-brotli --without-bzip2"
 genlib libfontenc libfontenc 1.1.8 https://www.x.org/releases/individual/lib/libfontenc-1.1.8.tar.gz b55039f70959a1b2f02f4ec8db071e5170528d2c9180b30575dccf7510d7fb9f "Font encoding library" "xproto, zlib" ""
-genlib libxfont2 libxfont2 2.0.8 https://www.x.org/releases/individual/lib/libXfont2-2.0.8.tar.gz a53d621b6ceb1dcbd05a0b9bd7f13c34efa40401cd5c05af904035c567a30f18 "X font handling library for the server" "fontsproto, libfontenc, freetype, xtrans" ""
+genlib libxfont libxfont 1.5.4 https://www.x.org/releases/individual/lib/libXfont-1.5.4.tar.bz2 1a7f7490774c87f2052d146d1e0e64518d32e6848184a18654e8d0bb57883242 "X font handling library for the server (1.x series for xserver < 1.20)" "fontsproto, libfontenc, freetype, xtrans" ""
 genlib libxkbfile libxkbfile 1.1.0 https://www.x.org/releases/individual/lib/libxkbfile-1.1.0.tar.bz2 758dbdaa20add2db4902df0b1b7c936564b7376c02a0acd1f2a331bd334b38c7 "XKB file handling for xkbcomp/server" "kbproto, libx11" ""
 genlib libxfixes libxfixes 5.0.3 https://www.x.org/releases/individual/lib/libXfixes-5.0.3.tar.bz2 de1cd33aff226e08cefd0e6759341c2c8e8c9faf8ce9ac6ec38d43e287b22ad6 "Xfixes extension library (matches fixesproto 5.0)" "fixesproto, libx11" ""
 genlib libpciaccess libpciaccess 0.16 https://www.x.org/releases/individual/lib/libpciaccess-0.16.tar.bz2 214c9d0d884fdd7375ec8da8dcb91a8d3169f263294c9a90c575bf1938b9f489 "PCI access routines for the Xorg server" "" "--without-zlib"
@@ -136,7 +136,7 @@ fixes = {
  'libxft':    ['-lfontconfig', '-lfreetype', '-lexpat', '-lpng16', '-lz', '-luuid', '-lXrender', '-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
  'libpng':    ['-lz'],
  'freetype':  ['-lpng16', '-lz'],
- 'libxfont2': ['-lfontenc', '-lfreetype', '-lpng16', '-lz'],
+ 'libxfont': ['-lfontenc', '-lfreetype', '-lpng16', '-lz'],
  'pixman':    ['-lpthread'],
 }
 for pkg, libs in fixes.items():
@@ -224,21 +224,23 @@ echo "host tools ok"
 mkdir -p "$P/xserver"
 cat > "$P/xserver/PKG.yml" <<'EOF'
 name: xserver
-version: 1.19.6
-release: 4
-desc: Xorg server + KDrive Xfbdev (no Xvfb, no GL/DRI, no systemd; ships Xorg SDK for DDX drivers)
+version: 1.12.4
+release: 1
+desc: Xorg server + KDrive Xfbdev, 1.12 era (matches xf86-video-msm; no GL/DRI; SDK for DDX)
 license: MIT
 arch: [armv4t, armv5te, armv6]
-source: https://www.x.org/releases/individual/xserver/xorg-server-1.19.6.tar.bz2
-sha256: a732502f1db000cf36a376cd0c010ffdbf32ecdd7f1fa08ba7f5bdf9601cc197
-depends: [util-macros, xproto, randrproto, renderproto, xextproto, inputproto, kbproto, fontsproto, fixesproto, damageproto, xcmiscproto, bigreqsproto, compositeproto, recordproto, scrnsaverproto, resourceproto, xineramaproto, xf86vidmodeproto, xtrans, pixman, libxfont2, libxau, libxshmfence, libmd, libxkbfile, libpciaccess]
+source: https://www.x.org/releases/individual/xserver/xorg-server-1.12.4.tar.bz2
+sha256: 8ac07c35306ba3fb3c0972722dd4e919303039eca1d40ac7862560e0b2c94cf7
+depends: [util-macros, xproto, randrproto, renderproto, xextproto, inputproto, kbproto, fontsproto, fixesproto, damageproto, xcmiscproto, bigreqsproto, compositeproto, recordproto, scrnsaverproto, resourceproto, xineramaproto, xf86vidmodeproto, xtrans, pixman, libxfont, libxau, libxshmfence, libmd, libxkbfile, libpciaccess]
 makedepends: []
 build: |
-  # Xorg server enabled (was Xfbdev-only) so DDX drivers (xf86-video-msm)
+  # NOTE: Xorg DDX off: its shared dixmods cannot link our non-PIC
+  # static pixman (R_ARM_TLS_LE32). KDrive Xfbdev only (static link
+  # is fine); re-enable xorg alongside a -fPIC pixman for xf86-video-msm.
   # have a server to load into; the SDK (xorg-server.pc + sdk headers)
   # it installs is what DDX recipes build against. Xfbdev stays the
   # default `X` (see below); Xorg runs explicitly with an xorg.conf.
-  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --localstatedir=/var --enable-xorg --disable-xvfb --disable-xnest --disable-xephyr --disable-xwayland --disable-dmx --disable-glx --disable-dri --disable-dri2 --disable-dri3 --disable-glamor --disable-systemd-logind --disable-libunwind --disable-xv --disable-xvmc --disable-present --without-systemd-daemon --enable-kdrive --enable-xfbdev --enable-kdrive-evdev --disable-config-udev --disable-config-hal --disable-config-wscons --disable-docs --disable-devel-docs --with-default-font-path=/usr/share/fonts/misc:unscaled,/usr/share/fonts/cursor:unscaled --with-xkb-path=/usr/share/X11/xkb --with-xkb-bin-directory=/usr/bin CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-xorg --disable-xvfb --disable-xnest --disable-xephyr --disable-dmx --disable-glx --disable-dri --disable-dri2 --disable-xv --disable-xvmc --enable-kdrive --enable-xfbdev --enable-kdrive-evdev --disable-config-udev --disable-config-hal --disable-config-wscons --disable-docs --disable-devel-docs --disable-selective-werror --with-default-font-path=/usr/share/fonts/misc:unscaled,/usr/share/fonts/cursor:unscaled --with-xkb-path=/usr/share/X11/xkb --with-xkb-bin-directory=/usr/bin CC="$CC" CFLAGS="$CFLAGS -D_GNU_SOURCE" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 package: |
   make install DESTDIR="$PKGDIR"
@@ -250,28 +252,42 @@ EOF
 # musl has no __uid_t/__gid_t (glibc internals): standard uid_t/gid_t.
 mkdir -p "$P/xserver/patches"
 cat > "$P/xserver/patches/0001-musl-uid-gid-types.patch" <<'EOF'
-musl has no __uid_t/__gid_t (glibc internals): use the standard
-uid_t/gid_t. sys/types.h included explicitly (only sys/stat.h was).
+musl has no __uid_t/__gid_t (glibc internals): standard uid_t/gid_t.
 --- a/hw/kdrive/linux/linux.c
 +++ b/hw/kdrive/linux/linux.c
-@@ -28,6 +28,7 @@
- #endif
+@@ -26,6 +26,7 @@
  #include "kdrive.h"
  #include <errno.h>
+ #include <signal.h>
 +#include <sys/types.h>
  #include <linux/vt.h>
  #include <linux/kd.h>
  #include <sys/stat.h>
-@@ -66,8 +67,8 @@ LinuxCheckChown(const char *file)
- {
+@@ -67,5 +67,5 @@
      struct stat st;
 -    __uid_t u;
 -    __gid_t g;
 +    uid_t u;
 +    gid_t g;
-     int r;
  
      if (stat(file, &st) < 0)
+
+EOF
+cat > "$P/xserver/patches/0002-musl-no-termio-h.patch" <<'EOF'
+musl has no legacy <termio.h> (only termios.h); nothing on this path
+uses struct termio anyway (all users take struct termios), so take the
+termios.h branch on non-glibc Linux.
+--- a/hw/xfree86/os-support/xf86_OSlib.h
++++ b/hw/xfree86/os-support/xf86_OSlib.h
+@@ -178,7 +178,7 @@
+ #include <sys/types.h>
+ #include <assert.h>
+ 
+-#ifdef __linux__
++#if defined(__linux__) && defined(__GLIBC__)
+ #include <termio.h>
+ #else                           /* __GLIBC__ */
+ #include <termios.h>
 EOF
 
 # --- input stack for Xorg: eudev (libudev only) + libevdev + mtdev,

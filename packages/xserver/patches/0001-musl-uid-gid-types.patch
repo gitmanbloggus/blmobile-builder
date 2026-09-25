@@ -1,22 +1,19 @@
-musl has no __uid_t/__gid_t (glibc internals): use the standard
-uid_t/gid_t. sys/types.h included explicitly (only sys/stat.h was).
+musl has no __uid_t/__gid_t (glibc internals): standard uid_t/gid_t.
 --- a/hw/kdrive/linux/linux.c
 +++ b/hw/kdrive/linux/linux.c
-@@ -28,6 +28,7 @@
- #endif
+@@ -26,6 +26,7 @@
  #include "kdrive.h"
  #include <errno.h>
+ #include <signal.h>
 +#include <sys/types.h>
  #include <linux/vt.h>
  #include <linux/kd.h>
  #include <sys/stat.h>
-@@ -66,8 +67,8 @@ LinuxCheckChown(const char *file)
- {
+@@ -67,5 +67,5 @@
      struct stat st;
 -    __uid_t u;
 -    __gid_t g;
 +    uid_t u;
 +    gid_t g;
-     int r;
  
      if (stat(file, &st) < 0)

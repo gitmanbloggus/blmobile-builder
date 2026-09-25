@@ -1,11 +1,11 @@
-name: libxfont2
-version: 2.0.8
+name: libxfont
+version: 1.5.4
 release: 1
-desc: X font handling library for the server (static)
+desc: X font handling library for the server (1.x series for xserver < 1.20) (static)
 license: MIT
 arch: [armv4t, armv5te, armv6]
-source: https://www.x.org/releases/individual/lib/libXfont2-2.0.8.tar.gz
-sha256: a53d621b6ceb1dcbd05a0b9bd7f13c34efa40401cd5c05af904035c567a30f18
+source: https://www.x.org/releases/individual/lib/libXfont-1.5.4.tar.bz2
+sha256: 1a7f7490774c87f2052d146d1e0e64518d32e6848184a18654e8d0bb57883242
 depends: [fontsproto, libfontenc, freetype, xtrans]
 makedepends: []
 build: |

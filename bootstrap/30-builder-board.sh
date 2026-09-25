@@ -633,8 +633,8 @@ config BL_PKG_LIBFONTENC
 	bool "libfontenc"
 	default n
 
-config BL_PKG_LIBXFONT2
-	bool "libxfont2"
+config BL_PKG_LIBXFONT
+	bool "libxfont"
 	default n
 
 config BL_PKG_LIBXKBFILE
