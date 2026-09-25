@@ -32,6 +32,18 @@ int main(int argc, char **argv)
 	 * fluxbox BadMatch), CopyArea, and point/line siblings. */
 	if (argc > 1 && !strcmp(argv[1], "--torture")) {
 		XSetForeground(d, gc, BlackPixel(d, s));
+		/* Wait for MapNotify first: drawing to an unmapped window
+		 * kills KDrive (NULL drawable), which is what we are triaging. */
+		XSelectInput(d, w, ExposureMask | StructureNotifyMask);
+		{
+			XEvent e2;
+			int i;
+			for (i = 0; i < 100; i++) {
+				XNextEvent(d, &e2);
+				if (e2.type == MapNotify) break;
+			}
+			fprintf(stderr, "xtort: mapped\n");
+		}
 #define STEP(name, call) do { fprintf(stderr, "xtort: " name "\n"); call; XSync(d, 0); fprintf(stderr, "xtort: " name " ok\n"); } while (0)
 		STEP("fill-rect", XFillRectangle(d, w, gc, 30, 30, 100, 60));
 		STEP("fill-arc", XFillArc(d, w, gc, 150, 30, 80, 60, 0, 360 * 64));
