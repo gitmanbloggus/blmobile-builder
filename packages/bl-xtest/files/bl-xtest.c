@@ -68,7 +68,7 @@ int main(int argc, char **argv)
 		STEP("fill-arc", XFillArc(d, w, gc, 150, 30, 80, 60, 0, 360 * 64));
 		STEP("copy-area", XCopyArea(d, w, w, gc, 30, 30, 100, 60, 140, 90));
 		STEP("lines", XDrawLines(d, w, gc, (XPoint[]){{10,140},{150,140},{150,100}}, 3, CoordModeOrigin));
-		STEP("fill-poly", XFillPolygon(d, w, gc, Complex, CoordModeOrigin, (XPoint[]){{200,100},{260,100},{230,140}}, 3));
+		STEP("fill-poly", XFillPolygon(d, w, gc, (XPoint[]){{200,100},{260,100},{230,140}}, 3, Complex, CoordModeOrigin));
 		STEP("point-single", XDrawPoint(d, w, gc, 50, 50));
 		STEP("points-triple-origin", XDrawPoints(d, w, gc, (XPoint[]){{10,10},{20,20},{30,10}}, 3, CoordModeOrigin));
 		STEP("points-triple-prev", XDrawPoints(d, w, gc, (XPoint[]){{10,10},{10,10},{10,0}}, 3, CoordModePrevious));

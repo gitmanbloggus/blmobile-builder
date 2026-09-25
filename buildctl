@@ -8,6 +8,8 @@
 #     'all' = toolchain kernel packages rootfs image (hours)
 #   buildctl install <board>[/variant] [--clean] [--fat <p1dir>] <mnt>  extract rootfs.tar.gz to mounted p3
 #     (--fat: sd-boot boards also copy bootfiles/ to the mounted p1 FAT32)
+#   buildctl install-boot <board>[/variant] [target]  install boot payload on its target
+#     fastboot: flash boot.img (needs --force); sd-boot: copy bootfiles/ to mounted p1; nand-boot: --dfu|--mtd
 #   buildctl boot <board>[/variant]                   boot it: fastboot boot (trout), qemu-system-arm (qemu)
 #   buildctl ssh <board>                              ssh to the board over usb0
 #   buildctl push <board> [--to DIR] FILE...        scp files to the board (port of Lenny 60)
@@ -128,6 +130,100 @@ cmd_install() {
 		sync
 		echo "buildctl: installed $OUT/bootfiles/ -> $fat"
 	fi
+}
+
+cmd_install_boot() {
+	[ $# -ge 1 ] || die "usage: buildctl install-boot <board>[/variant] [target] [--force] [--partition NAME] [--clean] [--dfu [--alt NAME]] [--mtd MTDDEV]"
+	parse_spec "$1"; shift
+	method="$(sed -n 's/^  method: //p' "$ROOT/board/$BOARD/device.yml" | head -n1)"
+	force=0; part="boot"; clean=0; dfu=0; alt="kernel"; mtd=""; target=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--force|--yes|-y) force=1; shift ;;
+			--partition) part="$2"; shift 2 ;;
+			--clean) clean=1; shift ;;
+			--dfu) dfu=1; shift ;;
+			--alt) alt="$2"; shift 2 ;;
+			--mtd) mtd="$2"; shift 2 ;;
+			-h|--help)
+				echo "usage: buildctl install-boot <board>[/variant] [target] [options]"
+				echo "  fastboot (e.g. htc-dream): install-boot <board> [--partition boot] --force"
+				echo "    flashes \$OUT/boot.img via 'fastboot flash'. Without --force: dry check only."
+				echo "    RAM-boot (safe) stays under: buildctl boot $BOARD"
+				echo "  sd-boot (e.g. htc-hd2):    install-boot <board> [--clean] <p1dir>"
+				echo "    copies \$OUT/bootfiles/{zImage,initramfs.cpio.gz,startup.txt} to the mounted p1 FAT32 dir."
+				echo "  nand-boot (e.g. openmoko-neo): install-boot <board> (--dfu [--alt NAME] | --mtd MTDDEV) --force"
+				echo "    --dfu runs 'dfu-util -a NAME -D \$OUT/boot.img'; --mtd runs 'flash_erase + nandwrite'."
+				echo "  qemu: nothing to install (use: buildctl boot $BOARD)"
+				return 0 ;;
+			-*) die "unknown option: $1 (try: buildctl install-boot $BOARD --help)" ;;
+			*) [ -z "$target" ] || die "too many targets: $target $1"; target="$1"; shift ;;
+		esac
+	done
+	case "$method" in
+		fastboot)
+			[ -z "$target" ] || die "fastboot takes no target (device is on USB) — use: buildctl install-boot $BOARD [--partition $part] --force"
+			[ -f "$OUT/boot.img" ] || die "no $OUT/boot.img (build image first)"
+			[ -s "$OUT/boot.img" ] || die "$OUT/boot.img is empty (stub — build a real image first)"
+			command -v fastboot >/dev/null || die "fastboot not found"
+			if [ "$force" -ne 1 ]; then
+				echo "buildctl: $OUT/boot.img ready ($(stat -c%s "$OUT/boot.img") bytes) — NOT flashing without --force" >&2
+				echo "buildctl: safe RAM-boot: buildctl boot $BOARD" >&2
+				echo "buildctl: to flash: buildctl install-boot $BOARD --force [--partition $part]" >&2
+				echo "buildctl: WARNING: trout is S-ON for bring-up — flashing can brick; prefer 'buildctl boot'" >&2
+				return 1
+			fi
+			if ! fastboot devices 2>/dev/null | grep -q .; then
+				die "no fastboot device visible (boot the SPL to fastboot mode, check USB)"
+			fi
+			echo "buildctl: flashing $OUT/boot.img -> $part (fastboot flash)"
+			fastboot flash "$part" "$OUT/boot.img"
+			echo "buildctl: flashed $part" ;;
+		sd-boot)
+			[ -n "$target" ] || die "usage: buildctl install-boot $BOARD [--clean] <p1dir> (mount p1 FAT32 first)"
+			[ -d "$target" ] || die "$target is not a directory (mount p1 first)"
+			[ -d "$OUT/bootfiles" ] || die "no $OUT/bootfiles (build image first)"
+			for bf in zImage initramfs.cpio.gz startup.txt; do
+				[ -f "$OUT/bootfiles/$bf" ] || die "no $OUT/bootfiles/$bf"
+			done
+			if [ "$clean" -eq 1 ]; then
+				echo "buildctl: cleaning $target (zImage initramfs.cpio.gz startup.txt)"
+				rm -f "$target/zImage" "$target/initramfs.cpio.gz" "$target/startup.txt"
+			fi
+			cp "$OUT/bootfiles"/zImage "$OUT/bootfiles"/initramfs.cpio.gz "$OUT/bootfiles"/startup.txt "$target/"
+			sync
+			echo "buildctl: installed $OUT/bootfiles/ -> $target" ;;
+		nand-boot)
+			[ -f "$OUT/boot.img" ] || die "no $OUT/boot.img (build image first)"
+			[ -s "$OUT/boot.img" ] || die "$OUT/boot.img is empty (stub — build a real image first)"
+			if [ "$dfu" -eq 1 ] && [ -n "$mtd" ]; then
+				die "--dfu and --mtd are exclusive"
+			fi
+			if [ "$dfu" -eq 1 ]; then
+				[ "$force" -eq 1 ] || die "refusing to dfu-flash without --force (would write NAND)"
+				command -v dfu-util >/dev/null || die "dfu-util not found"
+				echo "buildctl: flashing $OUT/boot.img via dfu-util -a $alt"
+				dfu-util -a "$alt" -D "$OUT/boot.img"
+				echo "buildctl: dfu-flashed $alt"
+			elif [ -n "$mtd" ]; then
+				[ "$force" -eq 1 ] || die "refusing to nandwrite without --force (would write $mtd)"
+				[ -e "$mtd" ] || die "$mtd not found"
+				command -v flash_erase >/dev/null || die "flash_erase (mtd-utils) not found"
+				command -v nandwrite >/dev/null || die "nandwrite (mtd-utils) not found"
+				echo "buildctl: erasing $mtd"
+				flash_erase "$mtd" 0 0
+				echo "buildctl: writing $OUT/boot.img -> $mtd"
+				nandwrite -p "$mtd" "$OUT/boot.img"
+				echo "buildctl: wrote $mtd"
+			else
+				die "usage: buildctl install-boot $BOARD (--dfu [--alt NAME] | --mtd MTDDEV) --force"
+			fi
+			[ -z "$target" ] || die "nand-boot takes no <target> positional (use --dfu or --mtd)" ;;
+		qemu)
+			die "$BOARD is qemu: nothing to install — run: buildctl boot $BOARD" ;;
+		*)
+			die "$BOARD has unknown boot method '$method' (see board/$BOARD/device.yml)" ;;
+	esac
 }
 
 cmd_boot() {
@@ -518,12 +614,13 @@ case "$cmd" in
 	boards) cmd_boards "$@" ;;
 	build) cmd_build "$@" ;;
 	install) cmd_install "$@" ;;
+	install-boot) cmd_install_boot "$@" ;;
 	boot) cmd_boot "$@" ;;
 	ssh) cmd_ssh "$@" ;;
 	serve) cmd_serve "$@" ;;
 	enable-internet) cmd_enable_internet "$@" ;;
 	push) cmd_push "$@" ;;
 	init) cmd_init "$@" ;;
-	help|--help|-h) sed -n '2,18p' "$0" ;;
+	help|--help|-h) sed -n '2,20p' "$0" ;;
 	*) die "unknown command: $cmd (try: buildctl help)" ;;
 esac
