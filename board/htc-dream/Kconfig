@@ -1,5 +1,5 @@
 # Board-specific tunables for htc-dream (trout). Hardware truth stays in device.yml.
-# Provenance: /home/brewmasters/Projects/full-lenny-on-dream (2.6.29-donut trout tree).
+# Kernel is the vendored 2.6.32 GALOULA prebuilt (was: full-lenny-on-dream 2.6.29-donut tree).
 
 config BL_BOARD_DREAM_ROOT
 	string "Dream SD root device"

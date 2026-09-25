@@ -6,9 +6,9 @@ set -eu
 here="$(dirname "$0")"
 root="${1:-$(cd "$here/.." && pwd)}"
 P="$root/packages"
-mkdir -p "$P/vital" "$P/bl-init/files" "$P/bl-fbv/files" "$P/bl-keymaps/files" \
+mkdir -p "$P/vital" "$P/vital/files" "$P/bl-init/files" "$P/bl-fbv/files" "$P/bl-keymaps/files" \
 	"$P/busybox" "$P/musl" "$P/libgcc" "$P/dropbear/files" "$P/e2fsprogs" "$P/wpa-supplicant" \
-	"$P/wireless-tools" "$P/zlib" "$P/libpng" "$P/libjpeg" "$P/bl-usbnet/files" \
+	"$P/wireless-tools" "$P/linux-firmware" "$P/zlib" "$P/libpng" "$P/libjpeg" "$P/bl-usbnet/files" \
 	"$P/ca-certificates"
 
 cat > "$P/vital/README" <<'EOF'
@@ -18,6 +18,8 @@ busybox   # static sh + applets, ~1-2 MB, no runtime deps
 musl      # libc runtime from pinned toolchain (dynamic packages only)
 bl-init   # PID1 + /etc, needs busybox /bin/sh
 bl-keymaps  # console maps (trout proven) + rc.local.d loader hook
+ca-certificates  # HTTPS bundle for wget/bpm (small, always present)
+vital     # bpm entry for the base set itself (metapackage, builds last)
 # Phone profile (not vital): bl-dialer, bl-sms — recipes land with the phone stack.
 EOF
 echo "vital/README ok"
@@ -311,6 +313,60 @@ must keep every line 2-space indented — no heredocs or other
 unindented constructs (the block ends at the first line without
 leading spaces); use `printf` for multi-line files. Empty staging
 refuses to pack.
+
+## Arch tiers
+
+`arch:` gates per CPU tier: `armv4t` (ARM7TDMI) < `armv5te` (ARM9) <
+`armv6` (ARM11, highest/preferred). Most recipes list all three; `musl`
+is `armv4t`/`armv5te`-only (ARM11 boards use period armel + the arm32l
+static-busybox fallback for now). ARM7/ARM9 can fail on software that
+assumes ARMv6+ — gate such recipes `arch: [armv6]` with a comment.
+
+## Firmware policy (`linux-firmware`)
+
+Upstream ships one giant tarball; the recipe stages only the
+board-relevant subset (`ti-connectivity/wl1251-fw.bin` for htc-dream,
+`brcm/*4329*` for htc-hd2, `libertas/*` SDIO era coverage) plus
+`WHENCE` and the matching `LICENCE.*` files under
+`/usr/share/doc/linux-firmware`. Per-device NVS/calibration
+(`*-nvs.bin`, brcm `.txt`) is NEVER staged here — `bin/SPEC.md` rule 4
+(extract from the live device at bring-up). The `build:` block asserts
+every staged path so upstream layout drift fails loudly.
+
+## Compat toolkit (gtk1/gtk2/sdl)
+
+Last autotools releases throughout, static world throughout: new
+software can be patched against these headers/libs, and old
+applications build and run without extra work. `.pc` `Libs:` lines are
+flattened with transitive deps (same convention as cairo/pango) so
+consumers link without `--static` queries. Cross-install notes live in
+the recipes: gtk1 probes glib via `glib-config` (overlay `usr/bin` goes
+on `PATH`); gtk2's icon-cache rebuild rule is maintainer-mode-only and
+its immodules hook skips when cross-compiling; SDL audio backends are
+off (dummy audio) for determinism.
+
+## The `vital` metapackage
+
+Every package on the device must have a bpm entry (`mkrootfs.sh`
+writes `/usr/share/bpm/packages/<name>/` per staged package) — without
+a recipe the base set itself would be invisible to `bpm list`. The
+`vital` recipe (selected by every profile, listed in
+`packages/vital/README` so `build.sh vital` includes it) stages only
+`/usr/share/vital/manifest` and depends on the base set. `musl` is
+deliberately not a dep: it is arch-gated and would mistrack on armv6.
+
+## Xorg server + drivers (DDX exception to the static world)
+
+`xserver` builds both the Xorg server and Xfbdev; the Xorg SDK
+(`xorg-server.pc` + headers) it installs is what driver recipes build
+against. Xorg driver modules (`xf86-video-msm`, `xf86-input-evdev`)
+are the one exception to static linking: the server `dlopen()`s them,
+so they build shared (no `--disable-shared`) and install under
+`/usr/lib/xorg/modules/`. Everything they link statically stays
+static. `msm` needs the MSM kernel headers vendored (`files/`, no
+trout source tree exists — see that recipe's `PROVENANCE`) and an
+ARM11 no-neon patch set; `evdev` needs libudev (eudev, daemon off),
+libevdev and mtdev.
 EOF
 echo "SPEC ok"
 
@@ -351,6 +407,8 @@ version: 1.1.24
 release: 1
 desc: musl libc runtime staged from the pinned toolchain
 license: MIT
+# armv6 (ARM11 highest tier) excluded on purpose: ARM11 boards use period
+# armel/glibc userland + the arm32l static-busybox fallback (no musl repo yet).
 arch: [armv4t, armv5te]
 source: toolchain
 sha256: skip
@@ -1110,6 +1168,37 @@ package: |
 size_budget_kb: 512
 EOF
 
+# --- linux-firmware 20240909 r1 (curated wifi subset for the boards) ---
+mkdir -p "$P/linux-firmware"
+cat > "$P/linux-firmware/PKG.yml" <<'EOF'
+name: linux-firmware
+version: 20240909
+release: 1
+desc: Curated wifi firmware subset (wl1251/bcm4329/libertas) + licences
+license: Firmware-redist (see LICENCE.wl1251/broadcom_bcm43xx/Marvell)
+arch: [armv4t, armv5te, armv6]
+source: https://cdn.kernel.org/pub/linux/kernel/firmware/linux-firmware-20240909.tar.gz
+sha256: ec24fe121777b61b6d871ed075d1e548c458ea3fe0671019597320cb839228e7
+depends: []
+makedepends: []
+build: |
+  # Full 586 MB tarball is the only pinned distribution form; only the
+  # board-relevant subset below is staged. Fail early if layout drifts.
+  ls ti-connectivity/wl1251-fw.bin brcm/brcmfmac4329-sdio.bin brcm/bcm4329-fullmac-4.bin
+  ls libertas/sd8686_v9.bin libertas/sd8686_v9_helper.bin
+  ls WHENCE LICENCE.wl1251 LICENCE.broadcom_bcm43xx LICENCE.Marvell
+package: |
+  mkdir -p "$PKGDIR/lib/firmware/ti-connectivity" "$PKGDIR/lib/firmware/brcm" "$PKGDIR/lib/firmware/libertas" "$PKGDIR/usr/share/doc/linux-firmware"
+  # htc-dream (TI wl1251) and htc-hd2 (BCM4329) bring-up firmware.
+  # Per-device NVS/calibration (*-nvs.bin, brcm .txt) is NEVER shipped
+  # here (bin/SPEC.md rule 4): extract from the live device at bring-up.
+  cp ti-connectivity/wl1251-fw.bin "$PKGDIR/lib/firmware/ti-connectivity/"
+  cp brcm/brcmfmac4329-sdio.bin brcm/bcm4329-fullmac-4.bin "$PKGDIR/lib/firmware/brcm/"
+  cp libertas/sd8686_v9.bin libertas/sd8686_v9_helper.bin libertas/lbtf_sdio.bin libertas/usb8388_v9.bin "$PKGDIR/lib/firmware/libertas/"
+  cp WHENCE LICENCE.wl1251 LICENCE.broadcom_bcm43xx LICENCE.Marvell "$PKGDIR/usr/share/doc/linux-firmware/"
+size_budget_kb: 4096
+EOF
+
 # --- ca-certificates (Mozilla bundle, plain-file source) ---
 cat > "$P/ca-certificates/PKG.yml" <<'EOF'
 name: ca-certificates
@@ -1153,8 +1242,8 @@ EOF
 cat > "$P/bl-usbnet/files/20-usbnet.sh" <<'EOF'
 #!/bin/sh
 # rc.local.d hook from bl-usbnet: USB gadget networking for SSH access.
-# Loads g_ether (stays a module per the 2.6.29 Kconfig-choice note in the
-# trout fragment) and raises usb0 (192.168.0.202, full-lenny convention
+# Loads g_ether (a module both in the old 2.6.29 trout fragment policy
+# and in the vendored 2.6.32 GALOULA modules) and raises usb0 (192.168.0.202, full-lenny convention
 # so existing host scripts keep working). Result to /tmp/usbnet.status.
 if ! modprobe g_ether 2>/dev/null; then
 	echo "usbnet: no g_ether module" > /tmp/usbnet.status
@@ -1211,3 +1300,38 @@ package: |
 size_budget_kb: 256
 PKGEOF
 echo "bpm recipe ok"
+
+# --- vital 1.0.0 r1 (metapackage: bpm entry for the base set itself) ---
+# Every package on the device has a bpm entry; without this recipe the
+# base set would be invisible to `bpm list`. depends: mirrors the README
+# manifest (musl excluded: arch-gated, would mistrack on armv6).
+cat > "$P/vital/files/manifest" <<'EOF'
+# vital base set — installed by the vital metapackage (packages/vital).
+# One package per line; mirrored in that recipe's depends:.
+busybox
+bl-init
+bl-keymaps
+ca-certificates
+EOF
+cat > "$P/vital/PKG.yml" <<'EOF'
+name: vital
+version: 1.0.0
+release: 1
+desc: Base-set metapackage (bpm entry for the minimal bootable set)
+license: MIT
+arch: [any]
+source: local
+sha256: skip
+depends: [busybox, bl-init, bl-keymaps, ca-certificates]
+makedepends: []
+build: |
+  # Metapackage: no compilation. The payload is the base-set manifest
+  # (mirrors packages/vital/README); musl is deliberately NOT a dep —
+  # it is arch-gated (armv4t/armv5te only) and would mistrack on armv6.
+  cp "$PKGFILES/manifest" ./manifest
+  grep -q busybox ./manifest
+package: |
+  install -Dm644 manifest "$PKGDIR/usr/share/vital/manifest"
+size_budget_kb: 64
+EOF
+echo "vital recipe ok"

@@ -1,0 +1,19 @@
+name: vital
+version: 1.0.0
+release: 1
+desc: Base-set metapackage (bpm entry for the minimal bootable set)
+license: MIT
+arch: [any]
+source: local
+sha256: skip
+depends: [busybox, bl-init, bl-keymaps, ca-certificates]
+makedepends: []
+build: |
+  # Metapackage: no compilation. The payload is the base-set manifest
+  # (mirrors packages/vital/README); musl is deliberately NOT a dep —
+  # it is arch-gated (armv4t/armv5te only) and would mistrack on armv6.
+  cp "$PKGFILES/manifest" ./manifest
+  grep -q busybox ./manifest
+package: |
+  install -Dm644 manifest "$PKGDIR/usr/share/vital/manifest"
+size_budget_kb: 64

@@ -16,20 +16,35 @@ mkdir -p "$out"
 
 device="$root/board/$board/device.yml"
 kernel_ref="$(sed -n 's/^  ref: //p' "$device" 2>/dev/null | head -n1)"
+method="$(sed -n 's/^  method: //p' "$device" 2>/dev/null | head -n1)"
 
 # Trout (htc-dream) boot.img: clone the header from a PROVEN-BOOTING trout
-# image, swap in our kernel + cmdline + our initramfs. Raw `fastboot boot
+# image, swap in the board kernel (built or prebuilt zImage) + cmdline +
+# our initramfs. Raw `fastboot boot
 # zImage` hangs on the G1 logo — trout wants kernel+ramdisk together and
 # the SPL is picky about header fields, so hand-written headers are out.
 # Ramdisk defaults to OUR initramfs (builder/initramfs/); only legacy or
 # stock ramdisks via explicit RAMDISK=/REF= (extract-only, never committed).
-# Header bytes always come from HDR_REF (default: full-lenny known-good;
-# header bytes only — no lenny code involved).
+# Header bytes always come from HDR_REF. Search order (first hit wins):
+#   1. $HDR_REF env override,
+#   2. $root/tools/<basename> (transplant target for the full-lenny-on-trout
+#      required files — drop the known-good image at
+#      tools/boot-lenny.good-20260916.img and the absolute path below
+#      stops mattering),
+#   3. the legacy full-lenny-on-trout checkout path.
+# Header bytes only — no lenny code involved).
 trout_bootimg() {
 	zimg="$out/zImage"
 	[ -f "$zimg" ] || { echo "mkimage.sh: no $zimg (run toolchain/build-kernel.sh)" >&2; return 1; }
 	command -v abootimg >/dev/null || { echo "mkimage.sh: abootimg missing" >&2; return 1; }
-	hdr="${HDR_REF:-/home/brewmasters/Projects/full-lenny-on-dream/out/boot-lenny.good-20260916.img}"
+	hdr=""
+	if [ -n "${HDR_REF:-}" ]; then
+		hdr="$HDR_REF"
+	elif [ -f "$root/tools/boot-lenny.good-20260916.img" ]; then
+		hdr="$root/tools/boot-lenny.good-20260916.img"
+	else
+		hdr="/home/brewmasters/Projects/full-lenny-on-dream/out/boot-lenny.good-20260916.img"
+	fi
 	refdir="$out/bootimg-ref"
 	mkdir -p "$refdir"
 	[ -f "$hdr" ] || { echo "mkimage.sh: no header donor $hdr (pass HDR_REF=)" >&2; exit 1; }
@@ -73,13 +88,50 @@ trout_bootimg() {
 		echo "$info" | grep -qF "kernel:       $khex" || echo "mkimage.sh: note: custom kernel addr (experimental)" >&2
 	fi
 	total="$(stat -c%s "$kimg")"
-	[ "$total" -le 2621440 ] || { echo "mkimage.sh: VERIFY FAIL image $total bytes" >&2; return 1; }
+	# Size cap is for RAM-boot headroom below the ramdisk address, not a
+	# partition size: 8 MB leaves ample margin (kernel 0x10008000 vs
+	# ramdisk 0x11000000). Raised from the lenny 0x280000 boot-partition
+	# size when trout moved to the 1.9 MB GALOULA zImage.
+	[ "$total" -le 8388608 ] || { echo "mkimage.sh: VERIFY FAIL image $total bytes" >&2; return 1; }
 	echo "VERIFY OK: $total bytes"
 	echo "-- boot.img -> $kimg (trout, header from $(basename "$hdr"), ramdisk $(basename "$rd"))"
 }
 
-if grep -q '^CONFIG_BL_BOOT_IMG=y' "$config"; then
-	if [ "$kernel_ref" = "trout-2.6.29-donut" ]; then
+# Leo (htc-hd2) sd-boot: no boot.img — HaRET boots raw zImage +
+# initramfs off the p1 FAT32 partition (see board/SPEC.md sd-boot
+# contract). Stage out/<board>/bootfiles/: exactly what mk-sd.sh (or
+# buildctl install --fat) copies to p1.
+leo_bootfiles() {
+	zimg="$out/zImage"
+	[ -f "$zimg" ] || { echo "mkimage.sh: no $zimg (run toolchain/build-kernel.sh)" >&2; return 1; }
+	"$here/mkinitramfs.sh" || return 1
+	"$here/mk-haret-startup.sh" || return 1
+	bf="$out/bootfiles"
+	rm -rf "$bf"; mkdir -p "$bf"
+	cp "$zimg" "$bf/zImage"
+	cp "$out/initramfs.cpio.gz" "$bf/initramfs.cpio.gz"
+	cp "$out/startup.txt" "$bf/startup.txt"
+	echo "-- bootfiles -> $bf/ (zImage + initramfs.cpio.gz + startup.txt for HaRET)"
+}
+
+# QEMU (qemu-arm): no boot.img, no bootfiles — qemu loads -kernel
+# -initrd directly (see board/SPEC.md qemu contract). Just refresh the
+# initramfs and print the run command.
+qemu_image() {
+	zimg="$out/zImage"
+	[ -f "$zimg" ] || { echo "mkimage.sh: no $zimg (run toolchain/build-kernel.sh)" >&2; return 1; }
+	"$here/mkinitramfs.sh" || return 1
+	cmdline="$(sed -n 's/^  cmdline: *"\([^"]*\)".*/\1/p' "$device" | head -n1)"
+	echo "-- qemu ready: $out/zImage + $out/initramfs.cpio.gz"
+	echo "-- run: qemu-system-arm -M versatilepb -m 128 -kernel $out/zImage -initrd $out/initramfs.cpio.gz -sd $out/full.img -append \"$cmdline\" -nographic"
+}
+
+if [ "$method" = "sd-boot" ]; then
+	leo_bootfiles
+elif [ "$method" = "qemu" ]; then
+	qemu_image
+elif grep -q '^CONFIG_BL_BOOT_IMG=y' "$config"; then
+	if [ "$kernel_ref" = "trout-2.6.32-galoula" ]; then
 		trout_bootimg
 	else
 		echo "-- boot.img -> $out/boot.img (stub: mkbootimg zImage+initramfs)"
@@ -92,7 +144,10 @@ if grep -q '^CONFIG_BL_SD_IMG=y' "$config"; then
 	"$here/mk-sd.sh" --img "$out/full.img"
 fi
 if grep -q '^CONFIG_BL_REPRODUCIBLE=y' "$config"; then
-	(cd "$out" && sha256sum boot.img full.img pkglist.txt 2>/dev/null || sha256sum boot.img pkglist.txt) > "$out/SHA256SUMS" 2>/dev/null || true
+	(cd "$out" && sha256sum boot.img full.img pkglist.txt 2>/dev/null \
+		|| sha256sum bootfiles/zImage bootfiles/initramfs.cpio.gz bootfiles/startup.txt full.img pkglist.txt 2>/dev/null \
+		|| sha256sum zImage initramfs.cpio.gz full.img pkglist.txt 2>/dev/null \
+		|| sha256sum boot.img pkglist.txt) > "$out/SHA256SUMS" 2>/dev/null || true
 	echo "-- wrote $out/SHA256SUMS"
 fi
 echo OK

@@ -1,0 +1,31 @@
+Vendored from Debian xf86-video-msm 1.0.1+git20100122.5f7df591-3:
+const-correctness for newer xserver headers (xserver 1.12.1 port,
+Bug-Debian 671806, Ying-Chun Liu).
+Description: Port to xorg-server 1.12.1
+ There are some API changes in xorg-server 1.12.1. This patch fix the FTBFS
+ after xorg-server updates to 1.12.1
+Bug-Debian: http://bugs.debian.org/671806
+Author: Ying-Chun Liu (PaulLiu) <paulliu@debian.org>
+Last-Update: 2012-05-09
+Index: xf86-video-msm-1.0.1+git20100122.5f7df591/src/msm-driver.c
+===================================================================
+--- xf86-video-msm-1.0.1+git20100122.5f7df591.orig/src/msm-driver.c	2012-05-09 21:49:02.000000000 +0800
++++ xf86-video-msm-1.0.1+git20100122.5f7df591/src/msm-driver.c	2012-05-09 22:08:49.707676005 +0800
+@@ -340,7 +340,8 @@
+ {
+    MSMPtr pMsm;
+    EntityInfoPtr pEnt;
+-   char *dev, *gid, *str;
++   const char *dev;
++   char *gid, *str;
+    int mdpver, panelid;
+    int depth, fbbpp;
+    OptionInfoPtr options;
+@@ -1054,7 +1055,7 @@
+ 
+    int nsects;
+ 
+-   char *dev;
++   const char *dev;
+ 
+    Bool foundScreen = FALSE;

@@ -6,8 +6,9 @@ set -eu
 here="$(dirname "$0")"
 root="${1:-$(cd "$here/.." && pwd)}"
 B="$root/builder"
-mkdir -p "$B/configs" "$B/scripts" "$B/initramfs" "$root/board/openmoko-neo" \
-	"$root/board/htc-dream" "$root/bin/qcom/msm7201a"
+mkdir -p "$B/configs" "$B/scripts" "$B/initramfs" "$root/board/qemu-arm" \
+	"$root/board/htc-dream" "$root/board/htc-hd2" "$root/bin/qcom/msm7201a" \
+	"$root/bin/qcom/qsd8250"
 
 cat > "$B/Makefile" <<'EOF'
 # Balloon Linux Mobile — builder frontend.
@@ -15,7 +16,7 @@ cat > "$B/Makefile" <<'EOF'
 # device.yml stays authoritative for hardware; Kconfig selects the build.
 #
 # Usage (from repo root or builder/):
-#   make -C builder defconfig BOARD=openmoko-neo
+#   make -C builder defconfig BOARD=qemu-arm
 #   make -C builder menuconfig [KERNEL_SRC=/path/to/kernel]
 #   make -C builder rootfs image
 #
@@ -64,7 +65,7 @@ help:
 
 check-board:
 	@if [ -z "$(BOARD)" ] && ! grep -q '^CONFIG_BL_BOARD=' $(KCONFIG_CONFIG) 2>/dev/null; then \
-		echo "BOARD= is required (no .config yet). Try: make defconfig BOARD=openmoko-neo" >&2; exit 1; fi
+		echo "BOARD= is required (no .config yet). Try: make defconfig BOARD=qemu-arm" >&2; exit 1; fi
 	@if [ -n "$(BOARD)" ] && [ ! -f "$(TOP)/board/$(BOARD)/device.yml" ]; then \
 		echo "board/$(BOARD)/device.yml not found" >&2; exit 1; fi
 
@@ -132,15 +133,15 @@ comment "Hardware truth lives in board/<codename>/device.yml. Kconfig only selec
 
 config BL_BOARD
 	string "Target board codename"
-	default "openmoko-neo"
+	default "qemu-arm"
 	help
 	  Must match a directory in board/<codename>/ with a
-	  device.yml. Example: openmoko-neo, calypso-c115.
+	  device.yml. Example: qemu-arm, htc-dream.
 	  Set via: make defconfig BOARD=<codename>
 
 config BL_KERNEL_REF
 	string "Downstream kernel ref id"
-	default "s3c24xx-2.6.32"
+	default "versatile-2.6.32"
 	help
 	  Must match an id in toolchain/kernel-refs.yml.
 	  The kernel tree is also the source of the Kconfig
@@ -200,6 +201,7 @@ config BL_PROFILE_MINIMAL
 	select BL_PKG_BL_INIT
 	select BL_PKG_BL_KEYMAPS
 	select BL_PKG_CA_CERTIFICATES
+	select BL_PKG_VITAL
 
 config BL_PROFILE_PHONE
 	bool "phone (minimal + dialer + sms)"
@@ -208,6 +210,7 @@ config BL_PROFILE_PHONE
 	select BL_PKG_BL_INIT
 	select BL_PKG_BL_KEYMAPS
 	select BL_PKG_CA_CERTIFICATES
+	select BL_PKG_VITAL
 	select BL_PKG_BL_DIALER
 	select BL_PKG_BL_SMS
 
@@ -218,6 +221,7 @@ config BL_PROFILE_DESKTOP
 	select BL_PKG_BL_INIT
 	select BL_PKG_BL_KEYMAPS
 	select BL_PKG_CA_CERTIFICATES
+	select BL_PKG_VITAL
 	select BL_PKG_FONTCONFIG
 	select BL_PKG_XSERVER
 	select BL_PKG_XINIT
@@ -339,6 +343,10 @@ config BL_PKG_CA_CERTIFICATES
 	bool "ca-certificates (HTTPS bundle)"
 	default y
 
+config BL_PKG_VITAL
+	bool "vital (bpm entry for the base set)"
+	default y
+
 config BL_PKG_BL_DIALER
 	bool "bl-dialer (GSM dialer)"
 	default n
@@ -381,6 +389,10 @@ config BL_PKG_E2FSPROGS
 
 config BL_PKG_BL_FBV
 	bool "bl-fbv (framebuffer image viewer)"
+	default n
+
+config BL_PKG_LINUX_FIRMWARE
+	bool "linux-firmware (curated wifi subset: wl1251/bcm4329/libertas)"
 	default n
 
 endmenu
@@ -441,6 +453,56 @@ config BL_PKG_PANGO
 
 config BL_PKG_LIBGCC
 	bool "libgcc runtime (for C++ unwinding)"
+	default n
+
+config BL_PKG_LIBPCIACCESS
+	bool "libpciaccess (for the Xorg server)"
+	default n
+
+config BL_PKG_EUDEV
+	bool "eudev libudev only (for xf86-input-evdev)"
+	default n
+
+config BL_PKG_LIBEVDEV
+	bool "libevdev (for xf86-input-evdev)"
+	default n
+
+config BL_PKG_MTDEV
+	bool "mtdev (multitouch, for xf86-input-evdev)"
+	default n
+
+comment "Compat toolkit (old but alive: patch new code against these, run old apps as-is)"
+
+config BL_PKG_GLIB12
+	bool "glib12 (GLib 1.2 for GTK+ 1.2)"
+	default n
+
+config BL_PKG_GTK1
+	bool "gtk1 (GTK+ 1.2 legacy toolkit)"
+	default n
+
+config BL_PKG_ATK
+	bool "atk (for GTK+ 2)"
+	default n
+
+config BL_PKG_GDK_PIXBUF
+	bool "gdk-pixbuf (image loaders for GTK+ 2)"
+	default n
+
+config BL_PKG_GTK2
+	bool "gtk2 (GTK+ 2 legacy toolkit)"
+	default n
+
+config BL_PKG_SDL
+	bool "sdl (SDL 1.2, X11 video)"
+	default n
+
+config BL_PKG_LIBXTST
+	bool "libxtst (XTest, for libfakekey)"
+	default n
+
+config BL_PKG_LIBFAKEKEY
+	bool "libfakekey (fake keys for matchbox-keyboard)"
 	default n
 
 endmenu
@@ -610,7 +672,15 @@ config BL_PKG_LIBXSHMFENCE
 comment "Server, input, fonts"
 
 config BL_PKG_XSERVER
-	bool "xserver (Xfbdev only)"
+	bool "xserver (Xorg + Xfbdev)"
+	default n
+
+config BL_PKG_XF86_VIDEO_MSM
+	bool "xf86-video-msm (MSM framebuffer DDX for Xorg)"
+	default n
+
+config BL_PKG_XF86_INPUT_EVDEV
+	bool "xf86-input-evdev (touchscreen/keyboard/trackball)"
 	default n
 
 config BL_PKG_XKBCOMP
@@ -665,13 +735,17 @@ config BL_PKG_LIBMATCHBOX
 	bool "libmatchbox toolkit"
 	default n
 
+config BL_PKG_MATCHBOX_KEYBOARD
+	bool "matchbox-keyboard (on-screen touchscreen keyboard)"
+	default n
+
 endmenu
 EOF
 echo "Kconfig.packages ok"
 
-cat > "$B/configs/openmoko-neo_defconfig" <<'EOF'
-CONFIG_BL_BOARD="openmoko-neo"
-CONFIG_BL_KERNEL_REF="s3c24xx-2.6.32"
+cat > "$B/configs/qemu-arm_defconfig" <<'EOF'
+CONFIG_BL_BOARD="qemu-arm"
+CONFIG_BL_KERNEL_REF="versatile-2.6.32"
 CONFIG_BL_PROFILE_MINIMAL=y
 # CONFIG_BL_PROFILE_PHONE is not set
 CONFIG_BL_PKG_BUSYBOX=y
@@ -679,20 +753,62 @@ CONFIG_BL_PKG_MUSL=y
 CONFIG_BL_PKG_BL_INIT=y
 CONFIG_BL_PKG_BL_KEYMAPS=y
 CONFIG_BL_PKG_CA_CERTIFICATES=y
+CONFIG_BL_PKG_VITAL=y
+CONFIG_BL_PKG_DROPBEAR=y
 # CONFIG_BL_PKG_BL_DIALER is not set
 # CONFIG_BL_PKG_BL_SMS is not set
-CONFIG_BL_BLOB_S3C2410_FW=y
-CONFIG_BL_DRV_S3C2410_TS=y
-CONFIG_BL_DRV_FB_LEGACY=y
 CONFIG_BL_ROOTFS_MB=32
 CONFIG_BL_INITRAMFS_MB=8
-CONFIG_BL_BOOT_IMG=y
-# CONFIG_BL_SD_IMG is not set
+# CONFIG_BL_BOOT_IMG is not set (method qemu: direct -kernel, no boot.img)
+CONFIG_BL_SD_IMG=y
 CONFIG_BL_REPRODUCIBLE=y
+CONFIG_BL_BOARD_QEMU_MEM="128"
+CONFIG_BL_BOARD_QEMU_EXTRA_ARGS=""
+EOF
+cat > "$B/configs/qemu-arm-fluxbox_defconfig" <<'EOF'
+CONFIG_BL_BOARD="qemu-arm"
+CONFIG_BL_KERNEL_REF="versatile-2.6.32"
+# CONFIG_BL_PROFILE_MINIMAL is not set
+# CONFIG_BL_PROFILE_PHONE is not set
+CONFIG_BL_PROFILE_DESKTOP=y
+CONFIG_BL_PKG_BUSYBOX=y
+CONFIG_BL_PKG_MUSL=y
+CONFIG_BL_PKG_BL_INIT=y
+CONFIG_BL_PKG_BL_KEYMAPS=y
+CONFIG_BL_PKG_CA_CERTIFICATES=y
+CONFIG_BL_PKG_VITAL=y
+CONFIG_BL_PKG_DROPBEAR=y
+CONFIG_BL_PKG_FONTCONFIG=y
+CONFIG_BL_PKG_XSERVER=y
+CONFIG_BL_PKG_XINIT=y
+CONFIG_BL_PKG_XKBCOMP=y
+CONFIG_BL_PKG_XKEYBOARD_CONFIG=y
+CONFIG_BL_PKG_FONT_MISC_MISC=y
+CONFIG_BL_PKG_FONT_CURSOR_MISC=y
+CONFIG_BL_PKG_FONT_ALIAS=y
+CONFIG_BL_PKG_LIBXINERAMA=y
+CONFIG_BL_PKG_LIBXRANDR=y
+CONFIG_BL_PKG_LIBXCURSOR=y
+CONFIG_BL_PKG_LIBXFT=y
+CONFIG_BL_PKG_LIBGCC=y
+# CONFIG_BL_PKG_BL_DIALER is not set
+# CONFIG_BL_PKG_BL_SMS is not set
+# CONFIG_BL_WM_OPENBOX is not set
+# CONFIG_BL_WM_MATCHBOX is not set
+CONFIG_BL_WM_FLUXBOX=y
+CONFIG_BL_PKG_FLUXBOX=y
+CONFIG_BL_PKG_BL_XTEST=y
+CONFIG_BL_ROOTFS_MB=64
+CONFIG_BL_INITRAMFS_MB=8
+# CONFIG_BL_BOOT_IMG is not set (method qemu: direct -kernel, no boot.img)
+CONFIG_BL_SD_IMG=y
+CONFIG_BL_REPRODUCIBLE=y
+CONFIG_BL_BOARD_QEMU_MEM="128"
+CONFIG_BL_BOARD_QEMU_EXTRA_ARGS=""
 EOF
 cat > "$B/configs/htc-dream_defconfig" <<'EOF'
 CONFIG_BL_BOARD="htc-dream"
-CONFIG_BL_KERNEL_REF="trout-2.6.29-donut"
+CONFIG_BL_KERNEL_REF="trout-2.6.32-galoula"
 CONFIG_BL_PROFILE_MINIMAL=y
 # CONFIG_BL_PROFILE_PHONE is not set
 CONFIG_BL_PKG_BUSYBOX=y
@@ -700,6 +816,7 @@ CONFIG_BL_PKG_BUSYBOX=y
 CONFIG_BL_PKG_BL_INIT=y
 CONFIG_BL_PKG_BL_KEYMAPS=y
 CONFIG_BL_PKG_CA_CERTIFICATES=y
+CONFIG_BL_PKG_VITAL=y
 CONFIG_BL_PKG_BL_USBNET=y
 CONFIG_BL_PKG_DROPBEAR=y
 # CONFIG_BL_PKG_BL_DIALER is not set
@@ -718,7 +835,7 @@ CONFIG_BL_BOARD_DREAM_USB_NET=y
 EOF
 cat > "$B/configs/htc-dream-fluxbox_defconfig" <<'EOF'
 CONFIG_BL_BOARD="htc-dream"
-CONFIG_BL_KERNEL_REF="trout-2.6.29-donut"
+CONFIG_BL_KERNEL_REF="trout-2.6.32-galoula"
 # CONFIG_BL_PROFILE_MINIMAL is not set
 # CONFIG_BL_PROFILE_PHONE is not set
 CONFIG_BL_PROFILE_DESKTOP=y
@@ -727,6 +844,7 @@ CONFIG_BL_PKG_MUSL=y
 CONFIG_BL_PKG_BL_INIT=y
 CONFIG_BL_PKG_BL_KEYMAPS=y
 CONFIG_BL_PKG_CA_CERTIFICATES=y
+CONFIG_BL_PKG_VITAL=y
 CONFIG_BL_PKG_BL_USBNET=y
 CONFIG_BL_PKG_DROPBEAR=y
 CONFIG_BL_PKG_FONTCONFIG=y
@@ -749,6 +867,11 @@ CONFIG_BL_PKG_LIBGCC=y
 CONFIG_BL_WM_FLUXBOX=y
 CONFIG_BL_PKG_FLUXBOX=y
 CONFIG_BL_PKG_BL_XTEST=y
+CONFIG_BL_PKG_XF86_VIDEO_MSM=y
+CONFIG_BL_PKG_XF86_INPUT_EVDEV=y
+CONFIG_BL_PKG_LIBXTST=y
+CONFIG_BL_PKG_LIBFAKEKEY=y
+CONFIG_BL_PKG_MATCHBOX_KEYBOARD=y
 CONFIG_BL_BLOB_MSM7201A_FW=y
 CONFIG_BL_DRV_SYNAPTICS_RMI_I2C=y
 CONFIG_BL_DRV_TROUT_PANEL=y
@@ -760,6 +883,78 @@ CONFIG_BL_SD_IMG=y
 CONFIG_BL_REPRODUCIBLE=y
 CONFIG_BL_BOARD_DREAM_ROOT="/dev/mmcblk0p3"
 CONFIG_BL_BOARD_DREAM_USB_NET=y
+EOF
+cat > "$B/configs/htc-hd2_defconfig" <<'EOF'
+CONFIG_BL_BOARD="htc-hd2"
+CONFIG_BL_KERNEL_REF="leo-2.6.32-froyo"
+CONFIG_BL_PROFILE_MINIMAL=y
+# CONFIG_BL_PROFILE_PHONE is not set
+CONFIG_BL_PKG_BUSYBOX=y
+# CONFIG_BL_PKG_MUSL is not set
+CONFIG_BL_PKG_BL_INIT=y
+CONFIG_BL_PKG_BL_KEYMAPS=y
+CONFIG_BL_PKG_CA_CERTIFICATES=y
+CONFIG_BL_PKG_VITAL=y
+CONFIG_BL_PKG_BL_USBNET=y
+CONFIG_BL_PKG_DROPBEAR=y
+# CONFIG_BL_PKG_BL_DIALER is not set
+# CONFIG_BL_PKG_BL_SMS is not set
+CONFIG_BL_BLOB_QSD8250_FW=y
+CONFIG_BL_DRV_FB_LEGACY=y
+CONFIG_BL_ROOTFS_MB=96
+CONFIG_BL_INITRAMFS_MB=8
+# CONFIG_BL_BOOT_IMG is not set (sd-boot/HaRET uses raw bootfiles/, no boot.img)
+CONFIG_BL_SD_IMG=y
+CONFIG_BL_REPRODUCIBLE=y
+CONFIG_BL_BOARD_HD2_ROOT="/dev/mmcblk0p3"
+CONFIG_BL_BOARD_HD2_USB_NET=y
+EOF
+cat > "$B/configs/htc-hd2-fluxbox_defconfig" <<'EOF'
+CONFIG_BL_BOARD="htc-hd2"
+CONFIG_BL_KERNEL_REF="leo-2.6.32-froyo"
+# CONFIG_BL_PROFILE_MINIMAL is not set
+# CONFIG_BL_PROFILE_PHONE is not set
+CONFIG_BL_PROFILE_DESKTOP=y
+CONFIG_BL_PKG_BUSYBOX=y
+CONFIG_BL_PKG_MUSL=y
+CONFIG_BL_PKG_BL_INIT=y
+CONFIG_BL_PKG_BL_KEYMAPS=y
+CONFIG_BL_PKG_CA_CERTIFICATES=y
+CONFIG_BL_PKG_VITAL=y
+CONFIG_BL_PKG_BL_USBNET=y
+CONFIG_BL_PKG_DROPBEAR=y
+CONFIG_BL_PKG_FONTCONFIG=y
+CONFIG_BL_PKG_XSERVER=y
+CONFIG_BL_PKG_XINIT=y
+CONFIG_BL_PKG_XKBCOMP=y
+CONFIG_BL_PKG_XKEYBOARD_CONFIG=y
+CONFIG_BL_PKG_FONT_MISC_MISC=y
+CONFIG_BL_PKG_FONT_CURSOR_MISC=y
+CONFIG_BL_PKG_FONT_ALIAS=y
+CONFIG_BL_PKG_LIBXINERAMA=y
+CONFIG_BL_PKG_LIBXRANDR=y
+CONFIG_BL_PKG_LIBXCURSOR=y
+CONFIG_BL_PKG_LIBXFT=y
+CONFIG_BL_PKG_LIBGCC=y
+# CONFIG_BL_PKG_BL_DIALER is not set
+# CONFIG_BL_PKG_BL_SMS is not set
+# CONFIG_BL_WM_OPENBOX is not set
+# CONFIG_BL_WM_MATCHBOX is not set
+CONFIG_BL_WM_FLUXBOX=y
+CONFIG_BL_PKG_FLUXBOX=y
+CONFIG_BL_PKG_BL_XTEST=y
+CONFIG_BL_PKG_LIBXTST=y
+CONFIG_BL_PKG_LIBFAKEKEY=y
+CONFIG_BL_PKG_MATCHBOX_KEYBOARD=y
+CONFIG_BL_BLOB_QSD8250_FW=y
+CONFIG_BL_DRV_FB_LEGACY=y
+CONFIG_BL_ROOTFS_MB=128
+CONFIG_BL_INITRAMFS_MB=8
+# CONFIG_BL_BOOT_IMG is not set (sd-boot/HaRET uses raw bootfiles/, no boot.img)
+CONFIG_BL_SD_IMG=y
+CONFIG_BL_REPRODUCIBLE=y
+CONFIG_BL_BOARD_HD2_ROOT="/dev/mmcblk0p3"
+CONFIG_BL_BOARD_HD2_USB_NET=y
 EOF
 echo "defconfigs ok"
 
@@ -944,20 +1139,35 @@ mkdir -p "$out"
 
 device="$root/board/$board/device.yml"
 kernel_ref="$(sed -n 's/^  ref: //p' "$device" 2>/dev/null | head -n1)"
+method="$(sed -n 's/^  method: //p' "$device" 2>/dev/null | head -n1)"
 
 # Trout (htc-dream) boot.img: clone the header from a PROVEN-BOOTING trout
-# image, swap in our kernel + cmdline + our initramfs. Raw `fastboot boot
+# image, swap in the board kernel (built or prebuilt zImage) + cmdline +
+# our initramfs. Raw `fastboot boot
 # zImage` hangs on the G1 logo — trout wants kernel+ramdisk together and
 # the SPL is picky about header fields, so hand-written headers are out.
 # Ramdisk defaults to OUR initramfs (builder/initramfs/); only legacy or
 # stock ramdisks via explicit RAMDISK=/REF= (extract-only, never committed).
-# Header bytes always come from HDR_REF (default: full-lenny known-good;
-# header bytes only — no lenny code involved).
+# Header bytes always come from HDR_REF. Search order (first hit wins):
+#   1. $HDR_REF env override,
+#   2. $root/tools/<basename> (transplant target for the full-lenny-on-trout
+#      required files — drop the known-good image at
+#      tools/boot-lenny.good-20260916.img and the absolute path below
+#      stops mattering),
+#   3. the legacy full-lenny-on-trout checkout path.
+# Header bytes only — no lenny code involved).
 trout_bootimg() {
 	zimg="$out/zImage"
 	[ -f "$zimg" ] || { echo "mkimage.sh: no $zimg (run toolchain/build-kernel.sh)" >&2; return 1; }
 	command -v abootimg >/dev/null || { echo "mkimage.sh: abootimg missing" >&2; return 1; }
-	hdr="${HDR_REF:-/home/brewmasters/Projects/full-lenny-on-dream/out/boot-lenny.good-20260916.img}"
+	hdr=""
+	if [ -n "${HDR_REF:-}" ]; then
+		hdr="$HDR_REF"
+	elif [ -f "$root/tools/boot-lenny.good-20260916.img" ]; then
+		hdr="$root/tools/boot-lenny.good-20260916.img"
+	else
+		hdr="/home/brewmasters/Projects/full-lenny-on-dream/out/boot-lenny.good-20260916.img"
+	fi
 	refdir="$out/bootimg-ref"
 	mkdir -p "$refdir"
 	[ -f "$hdr" ] || { echo "mkimage.sh: no header donor $hdr (pass HDR_REF=)" >&2; exit 1; }
@@ -1001,13 +1211,50 @@ trout_bootimg() {
 		echo "$info" | grep -qF "kernel:       $khex" || echo "mkimage.sh: note: custom kernel addr (experimental)" >&2
 	fi
 	total="$(stat -c%s "$kimg")"
-	[ "$total" -le 2621440 ] || { echo "mkimage.sh: VERIFY FAIL image $total bytes" >&2; return 1; }
+	# Size cap is for RAM-boot headroom below the ramdisk address, not a
+	# partition size: 8 MB leaves ample margin (kernel 0x10008000 vs
+	# ramdisk 0x11000000). Raised from the lenny 0x280000 boot-partition
+	# size when trout moved to the 1.9 MB GALOULA zImage.
+	[ "$total" -le 8388608 ] || { echo "mkimage.sh: VERIFY FAIL image $total bytes" >&2; return 1; }
 	echo "VERIFY OK: $total bytes"
 	echo "-- boot.img -> $kimg (trout, header from $(basename "$hdr"), ramdisk $(basename "$rd"))"
 }
 
-if grep -q '^CONFIG_BL_BOOT_IMG=y' "$config"; then
-	if [ "$kernel_ref" = "trout-2.6.29-donut" ]; then
+# Leo (htc-hd2) sd-boot: no boot.img — HaRET boots raw zImage +
+# initramfs off the p1 FAT32 partition (see board/SPEC.md sd-boot
+# contract). Stage out/<board>/bootfiles/: exactly what mk-sd.sh (or
+# buildctl install --fat) copies to p1.
+leo_bootfiles() {
+	zimg="$out/zImage"
+	[ -f "$zimg" ] || { echo "mkimage.sh: no $zimg (run toolchain/build-kernel.sh)" >&2; return 1; }
+	"$here/mkinitramfs.sh" || return 1
+	"$here/mk-haret-startup.sh" || return 1
+	bf="$out/bootfiles"
+	rm -rf "$bf"; mkdir -p "$bf"
+	cp "$zimg" "$bf/zImage"
+	cp "$out/initramfs.cpio.gz" "$bf/initramfs.cpio.gz"
+	cp "$out/startup.txt" "$bf/startup.txt"
+	echo "-- bootfiles -> $bf/ (zImage + initramfs.cpio.gz + startup.txt for HaRET)"
+}
+
+# QEMU (qemu-arm): no boot.img, no bootfiles — qemu loads -kernel
+# -initrd directly (see board/SPEC.md qemu contract). Just refresh the
+# initramfs and print the run command.
+qemu_image() {
+	zimg="$out/zImage"
+	[ -f "$zimg" ] || { echo "mkimage.sh: no $zimg (run toolchain/build-kernel.sh)" >&2; return 1; }
+	"$here/mkinitramfs.sh" || return 1
+	cmdline="$(sed -n 's/^  cmdline: *"\([^"]*\)".*/\1/p' "$device" | head -n1)"
+	echo "-- qemu ready: $out/zImage + $out/initramfs.cpio.gz"
+	echo "-- run: qemu-system-arm -M versatilepb -m 128 -kernel $out/zImage -initrd $out/initramfs.cpio.gz -sd $out/full.img -append \"$cmdline\" -nographic"
+}
+
+if [ "$method" = "sd-boot" ]; then
+	leo_bootfiles
+elif [ "$method" = "qemu" ]; then
+	qemu_image
+elif grep -q '^CONFIG_BL_BOOT_IMG=y' "$config"; then
+	if [ "$kernel_ref" = "trout-2.6.32-galoula" ]; then
 		trout_bootimg
 	else
 		echo "-- boot.img -> $out/boot.img (stub: mkbootimg zImage+initramfs)"
@@ -1020,7 +1267,10 @@ if grep -q '^CONFIG_BL_SD_IMG=y' "$config"; then
 	"$here/mk-sd.sh" --img "$out/full.img"
 fi
 if grep -q '^CONFIG_BL_REPRODUCIBLE=y' "$config"; then
-	(cd "$out" && sha256sum boot.img full.img pkglist.txt 2>/dev/null || sha256sum boot.img pkglist.txt) > "$out/SHA256SUMS" 2>/dev/null || true
+	(cd "$out" && sha256sum boot.img full.img pkglist.txt 2>/dev/null \
+		|| sha256sum bootfiles/zImage bootfiles/initramfs.cpio.gz bootfiles/startup.txt full.img pkglist.txt 2>/dev/null \
+		|| sha256sum zImage initramfs.cpio.gz full.img pkglist.txt 2>/dev/null \
+		|| sha256sum boot.img pkglist.txt) > "$out/SHA256SUMS" 2>/dev/null || true
 	echo "-- wrote $out/SHA256SUMS"
 fi
 echo OK
@@ -1088,9 +1338,10 @@ export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t tmpfs tmpfs /dev
-# 2.6.29 has no devtmpfs and the archive carries no nodes (built as
-# user): create the essentials ourselves (we are uid 0 here), then
-# let mdev fill the rest from sysfs.
+# No devtmpfs here (2.6.29 lacked it; the GALOULA 2.6.32 runs without
+# it too) and the archive carries no nodes (built as user): create the
+# essentials ourselves (we are uid 0 here), then let mdev fill the rest
+# from sysfs.
 mknod /dev/console c 5 1
 mknod /dev/null c 1 3
 mknod /dev/tty c 5 0
@@ -1147,10 +1398,79 @@ EOF
 chmod +x "$B/initramfs/init"
 echo "mkinitramfs.sh + init ok"
 
+cat > "$B/mk-haret-startup.sh" <<'EOF'
+#!/bin/sh
+# mk-haret-startup.sh — generate HaRET startup.txt for sd-boot boards.
+# Reads board/<codename>/device.yml (boot: loader/mtype/ramaddr+ramsize/
+# initrd_offset + kernel cmdline), writes out/<board>/startup.txt.
+# POSIX sh only, no root needed. Board is taken from .config (like the
+# other mk scripts) so VARIANT suffixing stays consistent.
+# Usage: mk-haret-startup.sh [--out <dir>]
+set -eu
+
+here="$(dirname "$0")"
+root="$(cd "$here/.." && pwd)"
+config="${KCONFIG_CONFIG:-$here/.config}"
+
+[ -f "$config" ] || { echo "mk-haret-startup.sh: no $config (run: make -C builder defconfig BOARD=<b>)" >&2; exit 1; }
+
+board="$(sed -n 's/^CONFIG_BL_BOARD="\(.*\)"/\1/p' "$config" | head -n1)"
+[ -n "$board" ] || { echo "mk-haret-startup.sh: CONFIG_BL_BOARD unset" >&2; exit 1; }
+
+device="$root/board/$board/device.yml"
+[ -f "$device" ] || { echo "mk-haret-startup.sh: $device not found" >&2; exit 1; }
+
+method="$(sed -n 's/^  method: //p' "$device" | head -n1)"
+[ "$method" = "sd-boot" ] || { echo "mk-haret-startup.sh: $board is '$method', not sd-boot" >&2; exit 1; }
+
+out=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--out) out="$2"; shift 2 ;;
+		-h|--help) echo "usage: mk-haret-startup.sh [--out dir]"; exit 0 ;;
+		*) echo "usage: mk-haret-startup.sh [--out dir]" >&2; exit 1 ;;
+	esac
+done
+[ -n "$out" ] || out="$root/out/$board${VARIANT:+-$VARIANT}"
+
+# boot: values (base doubles as HaRET ramaddr). device.yml value lines
+# may carry trailing '# comments' — strip them before use.
+get() { sed -n "s/^  $1: //p" "$device" | head -n1 | sed 's/ *#.*$//' | tr -d '"'; }
+mtype="$(get mtype)"; ramaddr="$(get base)"; ramsize="$(get ramsize)"
+ioff="$(get initrd_offset)"; loader="$(get loader)"
+[ -n "$mtype" ] && [ -n "$ramaddr" ] && [ -n "$ramsize" ] && [ -n "$ioff" ] \
+	|| { echo "mk-haret-startup.sh: $device boot: needs mtype/ramsize/initrd_offset (+ base)" >&2; exit 1; }
+[ "$loader" = "haret" ] || echo "mk-haret-startup.sh: WARNING: loader '$loader' is not haret" >&2
+
+cmdline="$(sed -n 's/^  cmdline: *"\([^"]*\)".*/\1/p' "$device" | head -n1)"
+[ -n "$cmdline" ] || { echo "mk-haret-startup.sh: no kernel cmdline in $device" >&2; exit 1; }
+
+mkdir -p "$out"
+cat > "$out/startup.txt" <<EOF2
+# GENERATED by builder/mk-haret-startup.sh from board/$board/device.yml — do not edit.
+# Copy with zImage + initramfs.cpio.gz to the SD p1 FAT32 root, then run
+# haret.exe from the stock OS (haret.exe itself is never committed).
+set mtype $mtype
+set ramaddr $ramaddr
+set ramsize $ramsize
+set initrd_offset $ioff
+set KERNEL zImage
+set initrd initramfs.cpio.gz
+set cmdline "$cmdline"
+boot
+EOF2
+echo "-- startup.txt -> $out/startup.txt (mtype $mtype, ramaddr $ramaddr)"
+echo OK
+EOF
+chmod +x "$B/mk-haret-startup.sh"
+echo "mk-haret-startup.sh ok"
+
 cat > "$B/mk-sd.sh" <<'EOF'
 #!/bin/sh
 # mk-sd.sh — lay the p1/p2/p3 SD layout and install the blmobile rootfs.
-# Layout: p1 FAT32 (sdcard/compat), p2 ext3 (spare/apps), p3 ext3 (rootfs).
+# Layout: p1 FAT32 (sdcard/compat — plus the sd-boot bootfiles:
+# zImage + initramfs + startup.txt for HaRET boards), p2 ext3
+# (spare/apps), p3 ext3 (rootfs).
 # Two modes:
 #   mk-sd.sh --dev /dev/sdX --yes      wipe a REAL card (needs root)
 #   mk-sd.sh --img out/full.img [--size MB]   build an image file (needs root for loop/mount)
@@ -1183,6 +1503,14 @@ done
 out="$root/out/$board${VARIANT:+-$VARIANT}"
 tarball="$out/rootfs.tar.gz"
 [ -f "$tarball" ] || { echo "mk-sd.sh: no $tarball (run make rootfs first)" >&2; exit 1; }
+
+device="$root/board/$board/device.yml"
+method="$(sed -n 's/^  method: //p' "$device" 2>/dev/null | head -n1)"
+bootfiles=""
+if [ "$method" = "sd-boot" ]; then
+	bootfiles="$out/bootfiles"
+	[ -d "$bootfiles" ] || { echo "mk-sd.sh: no $bootfiles (run make image first)" >&2; exit 1; }
+fi
 
 for t in sfdisk mkfs.vfat mkfs.ext3 losetup; do
 	command -v "$t" >/dev/null 2>&1 || { echo "mk-sd.sh: missing host tool: $t" >&2; exit 1; }
@@ -1246,6 +1574,15 @@ mnt="$(mktemp -d "${TMPDIR:-/tmp}/blm-sd.XXXXXX")"
 mount "$p3" "$mnt"
 tar -xzf "$tarball" -C "$mnt" --strip-components=1 --numeric-owner
 umount "$mnt"
+# sd-boot (HaRET): bootfiles go to the p1 FAT32 root next to the
+# stock-OS bootloader files (haret.exe itself is never committed).
+if [ -n "$bootfiles" ]; then
+	mount "$p1" "$mnt"
+	cp "$bootfiles"/zImage "$bootfiles"/initramfs.cpio.gz "$bootfiles"/startup.txt "$mnt/"
+	ls "$mnt"
+	umount "$mnt"
+	echo "-- bootfiles -> p1 (zImage + initramfs.cpio.gz + startup.txt)"
+fi
 rmdir "$mnt"
 if [ -n "$cleanup" ]; then
 	losetup -d "$cleanup"
@@ -1257,44 +1594,99 @@ EOF
 chmod +x "$B/mk-sd.sh"
 echo "mk-sd.sh ok"
 
-# --- board/openmoko-neo (s3c2410 ARM920T reference board) ---
-cat > "$root/board/openmoko-neo/device.yml" <<'EOF'
-codename: openmoko-neo
-marketing_name: Neo 1973
-soc: s3c2410
+# --- board/qemu-arm (versatilepb; emulated reference + port template) ---
+cat > "$root/board/qemu-arm/device.yml" <<'EOF'
+codename: qemu-arm
+marketing_name: QEMU versatilepb (emulated ARM926EJ-S)
+soc: versatile-pb
 arch: armv5te
-ram_mb: 32
+ram_mb: 128
 kernel:
-  ref: s3c24xx-2.6.32
-  defconfig: s3c2410_defconfig
-  cmdline: "console=ttySAC0 mem=32M"
+  ref: versatile-2.6.32
+  defconfig: versatile_defconfig
+  fragment: toolchain/configs/versatile-qemu.config
+  cmdline: "console=ttyAMA0,115200n8 root=/dev/mmcblk0p3 rootdelay=2"
 boot:
-  method: nand-boot
-  base: "0x30008000"
-  pagesize: 512
+  method: qemu
+  base: "0x10008000"
+  pagesize: 2048
 partitions:
   boot: { size_mb: 4 }
-  system: { size_mb: 32 }
-display: { width: 240, height: 320, panel: topoly-td028ttec1 }
-input: [gpio-keys, s3c2410-ts]
-serial: ttySAC0
-blobs: [samsung-s3c2410-fw]
+  system: { size_mb: 512 }
+display: { width: 640, height: 480, panel: pl110-clcd }
+input: [ps2-keyboard, ps2-mouse]
+serial: ttyAMA0
+blobs: []
 EOF
-cat > "$root/board/openmoko-neo/Kconfig" <<'EOF'
-# Board-specific tunables for openmoko-neo. Hardware truth stays in device.yml.
-if BL_BOARD = "openmoko-neo"
+cat > "$root/board/qemu-arm/Kconfig" <<'EOF'
+# Board-specific tunables for qemu-arm. Hardware truth stays in device.yml.
 
-config BL_BOARD_NEO_TS_CAL
-	string "Neo touchscreen calibration"
-	default "480 640"
+config BL_BOARD_QEMU_MEM
+	string "QEMU RAM size (MB, passed as -m)"
+	default "128"
 	help
-	  Passed to the s3c2410-ts init hook.
+	  Must fit the versatilepb emulated machine (max 256).
+	  Used by `buildctl boot qemu-arm`.
 
-endif
+config BL_BOARD_QEMU_EXTRA_ARGS
+	string "Extra qemu-system-arm arguments"
+	default ""
+	help
+	  Appended to the `buildctl boot` command line, e.g.
+	  "-net nic -net user,hostfwd=tcp::2222-:22" for SSH.
 EOF
-echo "openmoko-neo ok"
+cat > "$root/board/qemu-arm/README.md" <<'EOF'
+# QEMU ARM (versatilepb)
 
-# --- board/htc-dream (trout/MSM7201A; armv6 documented exception) ---
+Emulated ARM926EJ-S (`armv5te`), PL110 640x480, PL181 MMC, smc91x net,
+128 MB RAM. Boots without any hardware:
+
+```sh
+buildctl build qemu-arm            # defconfig + rootfs + image
+buildctl boot qemu-arm             # qemu-system-arm, serial on stdio
+```
+
+Full command (what `buildctl boot` runs):
+
+```sh
+qemu-system-arm -M versatilepb -m 128 -kernel out/qemu-arm/zImage \
+  -initrd out/qemu-arm/initramfs.cpio.gz -sd out/qemu-arm/full.img \
+  -append "console=ttyAMA0,115200n8 root=/dev/mmcblk0p3 rootdelay=2" \
+  -nographic
+```
+
+Log in on the serial console. Networking is the emulated smc91x
+(`eth0`, DHCP/static via the rootfs hooks); add usermode NAT with
+`BL_BOARD_QEMU_EXTRA_ARGS="-net nic -net user,hostfwd=tcp::2222-:22"`
+and `ssh -p 2222 root@localhost` from the host.
+
+## Port template
+
+This board doubles as the new-port template: copy `board/qemu-arm/`
+to `board/<codename>/`, edit `device.yml`, add
+`builder/configs/<codename>[_<variant>]_defconfig`, and add the kernel
+ref to `toolchain/kernel-refs.yml`. `board/SPEC.md` documents every
+`device.yml` key.
+
+## Status
+
+| Part     | State      | Notes |
+|----------|------------|-------|
+| BOOT     | unverified | direct `-kernel`/`-initrd`, no boot.img; needs a built 2.6.32 tree + qemu on the host |
+| DISPLAY  | unverified | PL110 fbcon under graphics mode; `-nographic` runs serial-only |
+| INPUT    | unverified | emulated PS/2 kbd/mouse |
+| NET      | unverified | smc91x via `-net`; dropbear over it planned |
+| MMC      | unverified | PL181 MMCI, `full.img` via `-sd` lands on mmcblk0p1..p3 |
+
+## Notes
+
+- `method: qemu` builds no `boot.img` and no `bootfiles/` — `mkimage`
+  only refreshes the initramfs and prints the run command.
+- `arch: armv5te` is the ARM9 tier; musl userland, no blobs (`blobs: []`).
+EOF
+echo "qemu-arm ok"
+
+# --- board/htc-dream (trout/MSM7201A; ARM11 highest tier) ---
 cat > "$root/board/htc-dream/device.yml" <<'EOF'
 codename: htc-dream
 marketing_name: T-Mobile G1 / ADP1 (trout)
@@ -1302,9 +1694,7 @@ soc: msm7201a
 arch: armv6
 ram_mb: 192
 kernel:
-  ref: trout-2.6.29-donut
-  defconfig: msm_defconfig
-  fragment: toolchain/configs/msm7201a-trout.config
+  ref: trout-2.6.32-galoula
   cmdline: "console=tty0 no_console_suspend=1 root=/dev/mmcblk0p3 rootdelay=2"
 boot:
   method: fastboot
@@ -1322,7 +1712,7 @@ blobs: [qcom-msm7201a-fw]
 EOF
 cat > "$root/board/htc-dream/Kconfig" <<'EOF'
 # Board-specific tunables for htc-dream (trout). Hardware truth stays in device.yml.
-# Provenance: /home/brewmasters/Projects/full-lenny-on-dream (2.6.29-donut trout tree).
+# Kernel is the vendored 2.6.32 GALOULA prebuilt (was: full-lenny-on-dream 2.6.29-donut tree).
 
 config BL_BOARD_DREAM_ROOT
 	string "Dream SD root device"
@@ -1345,16 +1735,19 @@ T-Mobile G1 / ADP1. Qualcomm MSM7201A (ARM11 ARMv6, 528 MHz),
 Adreno 130, 192 MB RAM, 256 MB NAND, microSD. No NAND flashing for
 bring-up — `fastboot boot` only.
 
-Provenance: `full-lenny-on-dream` (2.6.29-donut trout tree,
-`toolchain/configs/msm7201a-trout.config` is its kernel fragment).
+Provenance: vendored 2.6.32 GALOULA zImage + matching modules
+(`bin/qcom/msm7201a/htc-dream/`, pinned in
+`toolchain/kernel-refs.yml#trout-2.6.32-galoula`; upstream:
+galoula.net HTC-DREAM-G1 Native_Debian tutorial). Replaces the
+2.6.29-donut source build, whose framebuffer froze Xorg.
 
 ## Status
 
 | Part     | State      | Notes |
 |----------|------------|-------|
 | BOOT     | ok         | `fastboot boot` boot.img; raw zImage alone hangs (needs kernel+ramdisk, trout header contract) |
-| DISPLAY  | partial    | portrait fbcon kept as boot indicator (logs + backlight = alive); rotation off, MDP22 kept for X later |
-| TOUCH    | unverified | synaptics-i2c-rmi enabled, input check pending |
+| DISPLAY  | partial    | 2.6.32 GALOULA framebuffer unfreezes Xorg (the 2.6.29 MDP22 fb froze the screen); portrait fbcon kept as boot indicator, rotation off |
+| TOUCH    | unverified | synaptics input check pending against the 2.6.32 input stack |
 | GSM      | broken     | voice/radio out of scope; AMSS 6225 assumed |
 | WIFI     | broken     | TI wl1251 deferred (compat backport or HTC tiwlan); per-device NVS, extract-only |
 | AUDIO    | unverified | |
@@ -1362,22 +1755,135 @@ Provenance: `full-lenny-on-dream` (2.6.29-donut trout tree,
 
 ## Notes
 
-- Backlight patches (`drv/display/trout-panel/`) are always applied:
-  backlight changes are a primary boot-alive signal, do not remove.
+- Backlight patches (`drv/display/trout-panel/`) applied to source
+  builds only; the vendored GALOULA kernel predates them — if the
+  backlight boot-alive signal regresses, revisit against 2.6.32.
 - fbcon runs portrait-only. Rotation stays off until a working boot
   exists to debug it against. The `fbcon=rotate` cmdline parameter is
   deliberately absent (without `ROTATION` it would be ignored anyway).
 - Boot header contract: kernel `0x10008000`, ramdisk `0x11000000`,
-  tags `0x10000100`, pagesize 2048, image ≤ 0x280000.
-- Stock GPU carveouts kept (PMEM GPU1 8 MB + GPU0 7 MB) — no RAM hack.
-  GPU nodes: `/dev/hw3d`, `/dev/pmem_gpu0`, `/dev/pmem_gpu1`, IRQ 20.
+  tags `0x10000100`, pagesize 2048, image ≤ 8 MB (raised from the lenny
+  0x280000 boot-partition size for the 1.9 MB GALOULA zImage; still far
+  below the ramdisk address).
+- Memory map is GALOULA's (prebuilt): the old 2.6.29 policy (stock
+  PMEM GPU1 8 MB + GPU0 7 MB carveouts, no RAM hack, `/dev/hw3d` +
+  `/dev/pmem_gpu0/1`, IRQ 20) applied to source builds only — re-verify
+  GPU nodes against a booted 2.6.32 before trusting them.
 - Networking: `g_ether` on usb0 (`192.168.0.202/24`), SSH with legacy
   `+ssh-rsa` / `diffie-hellman-group14-sha1` flags.
 - Backlight: `/sys/class/leds/lcd-backlight/brightness` (0–255).
-- `arch: armv6` is a documented exception to the ARM7TDMI/ARM9 scope
-  (see `board/SPEC.md`).
+- `arch: armv6` is the ARM11 highest tier (see `board/SPEC.md`),
+  shared with `htc-hd2`. First ARM11 board in the tree.
+
+## Xorg (msm DDX)
+
+The fluxbox variant ships the full Xorg server + `xf86-video-msm`
+(ARM11 no-neon build, DDX for the MSM framebuffer) +
+`xf86-input-evdev` (all input via `10-evdev.conf` catchalls).
+`Xfbdev` stays the default `X`; to run the msm path:
+
+```sh
+Xorg :0 -config /etc/X11/xorg.conf
+```
+
+(`xorg.conf` selects `Driver "msm"`; depth/mode come from the fb
+probe.) If the screen misbehaves, compare against `Xfbdev` and check
+`dmesg` for MSMFB ioctl errors — the DDX headers are quic-era while
+the kernel is GALOULA 2.6.32 (see the recipe `files/PROVENANCE`).
 EOF
 echo "htc-dream ok"
+
+# --- board/htc-hd2 (leo/QSD8250; ARM11 highest tier, UNVERIFIED) ---
+cat > "$root/board/htc-hd2/device.yml" <<'EOF'
+codename: htc-hd2
+marketing_name: HTC HD2 (leo)
+soc: qsd8250
+arch: armv6
+ram_mb: 448
+kernel:
+  ref: leo-2.6.32-froyo
+  defconfig: htcleo_defconfig
+  fragment: toolchain/configs/qsd8250-leo.config
+  cmdline: "console=tty0 no_console_suspend=1 root=/dev/mmcblk0p3 rootdelay=2"
+boot:
+  method: sd-boot
+  loader: haret          # HaRET (haret.exe) run from WinMo reads startup.txt off p1
+  base: "0x11800000"     # = HaRET ramaddr (leo convention)
+  ramdisk: "0x14000000"
+  tags: "0x10000100"
+  pagesize: 2048
+  mtype: 2524            # HaRET machine type for leo
+  ramsize: "0x1E400000"  # leo HaRET convention; confirm on hardware
+  initrd_offset: "0x00a00000"  # leo HaRET convention
+  bootfiles: [zImage, initramfs.cpio.gz, startup.txt]  # raw files on p1 FAT32
+partitions:
+  boot: { size_mb: 8 }
+  system: { size_mb: 512 }
+display: { width: 480, height: 800, panel: leo-atmel-43wvga }
+input: [leo-keypad, atmel-mxt-touch, proximity, lis3lv02-accel]
+serial: none
+blobs: [qcom-qsd8250-fw]
+EOF
+cat > "$root/board/htc-hd2/Kconfig" <<'EOF'
+# Board-specific tunables for htc-hd2 (leo/QSD8250). Hardware truth stays in device.yml.
+
+config BL_BOARD_HD2_ROOT
+	string "HD2 SD root device"
+	default "/dev/mmcblk0p3"
+	help
+	  SD layout: p1 FAT32, p2 ext3 spare, p3 ext3 rootfs.
+	  Baked into the kernel via CONFIG_CMDLINE_FORCE.
+
+config BL_BOARD_HD2_USB_NET
+	bool "USB gadget Ethernet (g_ether, usb0 192.168.0.203)"
+	default y
+	help
+	  Primary networking: g_ether module + usb0.
+	  WiFi (BCM4329) is future work — see bin/qcom/qsd8250/BLOB.yml.
+EOF
+cat > "$root/board/htc-hd2/README.md" <<'EOF'
+# HTC HD2 (leo)
+
+HTC HD2. Qualcomm QSD8250 (Scorpion, built here as ARM11/ARMv6 userland —
+highest tier, backward compatible), Adreno 200, 448 MB RAM, 512 MB ROM,
+4.3" 480x800 capacitive, microSDHC. SD-boot via HaRET: `zImage` +
+`initramfs.cpio.gz` + `startup.txt` on the p1 FAT32 partition, `haret.exe`
+run from the stock OS (no NAND flashing for bring-up).
+
+Provenance: `leo-2.6.32-froyo` MSM tree (`htcleo_defconfig` +
+`toolchain/configs/qsd8250-leo.config` fragment). Addresses/IDs below are
+first-boot guesses — confirm against a booting kernel before trusting them.
+
+## Status
+
+| Part     | State      | Notes |
+|----------|------------|-------|
+| BOOT     | unverified | HaRET sd-boot: p1 FAT32 carries zImage + initramfs.cpio.gz + startup.txt (mtype 2524, ramaddr 0x11800000); p3 ext3 rootfs |
+| DISPLAY  | unverified | portrait fbcon kept as boot indicator (logs + backlight = alive); rotation off |
+| TOUCH    | unverified | atmel-mxt assumed, input check pending |
+| GSM      | broken     | voice/radio out of scope |
+| WIFI     | broken     | BCM4329 deferred; per-device NVS, extract-only |
+| AUDIO    | unverified | |
+| KEYBOARD | unverified | on-screen/volume keys only; hexdump event nodes to identify |
+
+## Notes
+
+- fbcon runs portrait-only. Rotation stays off until a working boot
+  exists to debug it against.
+- Boot files (`out/htc-hd2/bootfiles/`) are generated from
+  `device.yml` by `builder/mk-haret-startup.sh`: `startup.txt` sets
+  `mtype 2524`, `ramaddr 0x11800000`, `ramsize 0x1E400000`,
+  `initrd_offset 0x00a00000` (leo HaRET convention — confirm on
+  hardware). Copy the three files to the p1 FAT32 root next to
+  `haret.exe`, run it from the stock OS.
+- No `boot.img` is built for this board (`CONFIG_BL_BOOT_IMG` unset).
+- Networking plan: `g_ether` on usb0 (`192.168.0.203/24`), SSH with legacy
+  `+ssh-rsa` flags (same as trout).
+- `arch: armv6` is the ARM11 highest tier (see `board/SPEC.md`). ARM7/ARM9
+  (`armv4t`/`armv5te`) builds of some software may fail where this board
+  passes.
+EOF
+echo "htc-hd2 ok"
 
 # --- board/SPEC.md ---
 cat > "$root/board/SPEC.md" <<'EOF'
@@ -1400,42 +1906,73 @@ board/
 ## `device.yml` spec (v1)
 
 ```yaml
-codename: openmoko-neo
-marketing_name: Neo 1973
-soc: s3c2410
-arch: armv5te            # armv4t|armv5te (arm32l repo); armv6 allowed as
-                         # documented exception (htc-dream, arm32 repo)
-ram_mb: 32
+codename: qemu-arm
+marketing_name: QEMU versatilepb (emulated ARM926EJ-S)
+soc: versatile-pb
+arch: armv5te            # armv4t|armv5te (arm32l repo) for ARM7/ARM9;
+                         # armv6 (arm32 repo) for ARM11 — highest/preferred tier
+                         # (htc-dream, htc-hd2)
+ram_mb: 128
 kernel:
-  ref: s3c24xx-2.6.32   # id in toolchain/kernel-refs.yml
-  defconfig: s3c2410_defconfig
-  fragment: toolchain/configs/s3c2410-neo.config  # optional
-  cmdline: "console=ttySAC0 mem=32M"
+  ref: versatile-2.6.32   # id in toolchain/kernel-refs.yml
+  defconfig: versatile_defconfig
+  fragment: toolchain/configs/versatile-qemu.config  # optional
+  cmdline: "console=ttyAMA0,115200n8 root=/dev/mmcblk0p3 rootdelay=2"
 boot:
-  method: nand-boot     # or fastboot (trout), sd-boot, nor-boot
-  base: "0x30008000"    # load address for mkimage
-  pagesize: 512
+  method: qemu           # or nand-boot, fastboot (trout), sd-boot (leo), nor-boot
+  base: "0x10008000"     # load address (qemu loads -kernel itself; kept truthful)
+  pagesize: 2048
 partitions:
   boot: { size_mb: 4 }
-  system: { size_mb: 32 }
-display: { width: 240, height: 320, panel: topoly-td028ttec1 }
-input: [gpio-keys, s3c2410-ts]
-serial: ttySAC0
-blobs: [samsung-s3c2410-fw]
+  system: { size_mb: 512 }
+display: { width: 640, height: 480, panel: pl110-clcd }
+input: [ps2-keyboard, ps2-mouse]
+serial: ttyAMA0
+blobs: []
 ```
 
 ## Rules
 
 1. `codename` is lowercase kebab-case. It is the directory name, the
    `BOARD=` value, and the `configs/<codename>[_<variant>]_defconfig` prefix.
-2. `arch` must be `armv4t` or `armv5te`. `armv6` is allowed only as a
-   documented exception with justification in the board README
-   (current: `htc-dream` — MSM7201A is ARM11/ARMv6, needed as the only
-   real test hardware available).
+2. `arch` is one of `armv4t` (ARM7TDMI), `armv5te` (ARM9), or `armv6`
+   (ARM11 — highest/preferred tier; current boards: `htc-dream`,
+   `htc-hd2`). ARM7/ARM9 (`armv4t`/`armv5te`) are legacy tiers: certain
+   software assumes ARMv6+ and can fail there (illegal instruction or
+   missing-feature fallbacks) while passing on ARM11. Gate such recipes
+   `arch: [armv6]` with a comment.
 3. `kernel.ref` must exist in `toolchain/kernel-refs.yml`.
 4. `cmdline` root device must match the `mk-sd.sh` layout for the board.
 5. Board READMEs track bring-up status honestly: ok / partial /
    unverified / broken per subsystem.
+
+## sd-boot contract (leo/HaRET)
+
+`method: sd-boot` boards boot raw files off the p1 FAT32 partition —
+no `boot.img` is built (`CONFIG_BL_BOOT_IMG` stays unset):
+
+- p1 carries `bootfiles:` (leo: `zImage` + `initramfs.cpio.gz` +
+  `startup.txt`, generated by `builder/mk-haret-startup.sh` from the
+  `boot:` keys); p3 carries the rootfs.
+- `loader:` names the SD bootloader (`haret`); `mtype`/`ramsize`/
+  `initrd_offset` are its machine parameters (`base` doubles as the
+  HaRET `ramaddr`). Values follow the board's loader convention and
+  must be confirmed on hardware before shipping.
+- `haret.exe`/`clrcad.exe` run on the stock OS and are never committed
+  (same extract-only rule as `bin/` blobs).
+
+## qemu contract
+
+`method: qemu` boards boot with no image packing at all — qemu loads
+`-kernel`/`-initrd` directly (`buildctl boot <board>`):
+
+- No `boot.img` (`CONFIG_BL_BOOT_IMG` stays unset) and no `bootfiles/`.
+  `mkimage` only refreshes `initramfs.cpio.gz` and prints the run line.
+- `full.img` (SD layout, `CONFIG_BL_SD_IMG=y`) is still useful: pass it
+  as `-sd` and the board's root device (e.g. `mmcblk0p3`) just works.
+- `base`/`pagesize`/`partitions` stay truthful but unused by tooling.
+- `qemu-arm` doubles as the port template: copy the directory, edit
+  `device.yml`, add defconfig(s) + a kernel ref.
 EOF
 echo "board SPEC ok"
 
@@ -1461,8 +1998,9 @@ builder/
   configs/<board>[_<variant>]_defconfig
   scripts/kconfig-find.sh   # conf/mconf via KERNEL_SRC or system
   mkrootfs.sh        # rootfs from bpm repo + modules + authorized_keys
-  mkimage.sh         # boot.img (trout header-clone contract) + full.img
+  mkimage.sh         # boot.img (trout header-clone contract) + full.img, or sd-boot bootfiles/
   mkinitramfs.sh     # our own initramfs (busybox + /init, no android/lenny)
+  mk-haret-startup.sh # startup.txt for HaRET sd-boot boards (from device.yml)
   mk-sd.sh           # p1 FAT32 / p2 ext3 / p3 ext3 layout (--dev or --img)
   initramfs/init     # mdev + static nodes + mount root + switch_root
 ```

@@ -25,8 +25,45 @@ dev="$root/board/$board/device.yml"
 kref="$(sed -n 's/^  ref: //p' "$dev" | head -n1)"
 defc="$(sed -n 's/^  defconfig: //p' "$dev" | head -n1)"
 frag="$(sed -n 's/^  fragment: //p' "$dev" | head -n1)"
-[ -n "$kref" ] && [ -n "$defc" ] || { echo "build-kernel.sh: kernel ref/defconfig missing in $dev" >&2; exit 1; }
+[ -n "$kref" ] || { echo "build-kernel.sh: kernel ref missing in $dev" >&2; exit 1; }
 [ -n "$out" ] || out="$root/out/$board"
+
+# ref entry accessor (flat keys inside the kref paragraph of kernel-refs.yml)
+refget() { # <key> -> value
+	awk -v id="$kref" -v k="$1" '
+		/^  - id: / { cur=$3 }
+		cur == id && index($0, "    " k ": ") == 1 { print substr($0, length(k) + 7); exit }
+	' "$root/toolchain/kernel-refs.yml"
+}
+
+# Prebuilt kernel images (kind: prebuilt): no source tree, no
+# compilation, no drv patches. SHA-verify the vendored files, stage
+# zImage + modinst, record provenance, done.
+if [ "$(refget kind)" = "prebuilt" ]; then
+	img="$(refget image)"; isha="$(refget image_sha256)"
+	mod="$(refget modules)"; msha="$(refget modules_sha256)"
+	[ -n "$img" ] && [ -n "$isha" ] && [ -n "$mod" ] && [ -n "$msha" ] \
+		|| { echo "build-kernel.sh: $kref prebuilt entry needs image(_sha256) + modules(_sha256)" >&2; exit 1; }
+	[ -f "$root/$img" ] || { echo "build-kernel.sh: $img not found" >&2; exit 1; }
+	[ -f "$root/$mod" ] || { echo "build-kernel.sh: $mod not found" >&2; exit 1; }
+	got="$(sha256sum "$root/$img" | awk '{print $1}')"
+	[ "$got" = "$isha" ] || { echo "build-kernel.sh: SHA256 MISMATCH $img" >&2; exit 1; }
+	got="$(sha256sum "$root/$mod" | awk '{print $1}')"
+	[ "$got" = "$msha" ] || { echo "build-kernel.sh: SHA256 MISMATCH $mod" >&2; exit 1; }
+	echo "== kernel: board=$board ref=$kref (prebuilt) =="
+	mkdir -p "$out"
+	cp "$root/$img" "$out/zImage"
+	rm -rf "$out/modinst"; mkdir -p "$out/modinst"
+	tar -xjf "$root/$mod" -C "$out/modinst"
+	# prune builder-machine symlinks (dangling here); keep the payload.
+	rm -f "$out/modinst"/lib/modules/*/source "$out/modinst"/lib/modules/*/build
+	{ echo "ref: $kref"; echo "image: $img $isha"; echo "modules: $mod $msha"; } > "$out/kernel.provenance"
+	echo "zImage -> $out/zImage"
+	echo "modules -> $out/modinst"
+	exit 0
+fi
+
+[ -n "$defc" ] || { echo "build-kernel.sh: kernel defconfig missing in $dev" >&2; exit 1; }
 
 eval "$(sh "$here/env.sh" --arch "$(sed -n 's/^arch: //p' "$dev" | head -n1)" --board "$board")"
 src="${KERNEL_SRC:-$root/toolchain/src/$kref}"

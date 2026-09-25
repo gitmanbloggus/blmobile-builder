@@ -1,6 +1,8 @@
 #!/bin/sh
 # mk-sd.sh — lay the p1/p2/p3 SD layout and install the blmobile rootfs.
-# Layout: p1 FAT32 (sdcard/compat), p2 ext3 (spare/apps), p3 ext3 (rootfs).
+# Layout: p1 FAT32 (sdcard/compat — plus the sd-boot bootfiles:
+# zImage + initramfs + startup.txt for HaRET boards), p2 ext3
+# (spare/apps), p3 ext3 (rootfs).
 # Two modes:
 #   mk-sd.sh --dev /dev/sdX --yes      wipe a REAL card (needs root)
 #   mk-sd.sh --img out/full.img [--size MB]   build an image file (needs root for loop/mount)
@@ -33,6 +35,14 @@ done
 out="$root/out/$board${VARIANT:+-$VARIANT}"
 tarball="$out/rootfs.tar.gz"
 [ -f "$tarball" ] || { echo "mk-sd.sh: no $tarball (run make rootfs first)" >&2; exit 1; }
+
+device="$root/board/$board/device.yml"
+method="$(sed -n 's/^  method: //p' "$device" 2>/dev/null | head -n1)"
+bootfiles=""
+if [ "$method" = "sd-boot" ]; then
+	bootfiles="$out/bootfiles"
+	[ -d "$bootfiles" ] || { echo "mk-sd.sh: no $bootfiles (run make image first)" >&2; exit 1; }
+fi
 
 for t in sfdisk mkfs.vfat mkfs.ext3 losetup; do
 	command -v "$t" >/dev/null 2>&1 || { echo "mk-sd.sh: missing host tool: $t" >&2; exit 1; }
@@ -96,6 +106,15 @@ mnt="$(mktemp -d "${TMPDIR:-/tmp}/blm-sd.XXXXXX")"
 mount "$p3" "$mnt"
 tar -xzf "$tarball" -C "$mnt" --strip-components=1 --numeric-owner
 umount "$mnt"
+# sd-boot (HaRET): bootfiles go to the p1 FAT32 root next to the
+# stock-OS bootloader files (haret.exe itself is never committed).
+if [ -n "$bootfiles" ]; then
+	mount "$p1" "$mnt"
+	cp "$bootfiles"/zImage "$bootfiles"/initramfs.cpio.gz "$bootfiles"/startup.txt "$mnt/"
+	ls "$mnt"
+	umount "$mnt"
+	echo "-- bootfiles -> p1 (zImage + initramfs.cpio.gz + startup.txt)"
+fi
 rmdir "$mnt"
 if [ -n "$cleanup" ]; then
 	losetup -d "$cleanup"

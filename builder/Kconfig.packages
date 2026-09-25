@@ -22,6 +22,10 @@ config BL_PKG_CA_CERTIFICATES
 	bool "ca-certificates (HTTPS bundle)"
 	default y
 
+config BL_PKG_VITAL
+	bool "vital (bpm entry for the base set)"
+	default y
+
 config BL_PKG_BL_DIALER
 	bool "bl-dialer (GSM dialer)"
 	default n
@@ -64,6 +68,10 @@ config BL_PKG_E2FSPROGS
 
 config BL_PKG_BL_FBV
 	bool "bl-fbv (framebuffer image viewer)"
+	default n
+
+config BL_PKG_LINUX_FIRMWARE
+	bool "linux-firmware (curated wifi subset: wl1251/bcm4329/libertas)"
 	default n
 
 endmenu
@@ -124,6 +132,56 @@ config BL_PKG_PANGO
 
 config BL_PKG_LIBGCC
 	bool "libgcc runtime (for C++ unwinding)"
+	default n
+
+config BL_PKG_LIBPCIACCESS
+	bool "libpciaccess (for the Xorg server)"
+	default n
+
+config BL_PKG_EUDEV
+	bool "eudev libudev only (for xf86-input-evdev)"
+	default n
+
+config BL_PKG_LIBEVDEV
+	bool "libevdev (for xf86-input-evdev)"
+	default n
+
+config BL_PKG_MTDEV
+	bool "mtdev (multitouch, for xf86-input-evdev)"
+	default n
+
+comment "Compat toolkit (old but alive: patch new code against these, run old apps as-is)"
+
+config BL_PKG_GLIB12
+	bool "glib12 (GLib 1.2 for GTK+ 1.2)"
+	default n
+
+config BL_PKG_GTK1
+	bool "gtk1 (GTK+ 1.2 legacy toolkit)"
+	default n
+
+config BL_PKG_ATK
+	bool "atk (for GTK+ 2)"
+	default n
+
+config BL_PKG_GDK_PIXBUF
+	bool "gdk-pixbuf (image loaders for GTK+ 2)"
+	default n
+
+config BL_PKG_GTK2
+	bool "gtk2 (GTK+ 2 legacy toolkit)"
+	default n
+
+config BL_PKG_SDL
+	bool "sdl (SDL 1.2, X11 video)"
+	default n
+
+config BL_PKG_LIBXTST
+	bool "libxtst (XTest, for libfakekey)"
+	default n
+
+config BL_PKG_LIBFAKEKEY
+	bool "libfakekey (fake keys for matchbox-keyboard)"
 	default n
 
 endmenu
@@ -293,7 +351,15 @@ config BL_PKG_LIBXSHMFENCE
 comment "Server, input, fonts"
 
 config BL_PKG_XSERVER
-	bool "xserver (Xfbdev only)"
+	bool "xserver (Xorg + Xfbdev)"
+	default n
+
+config BL_PKG_XF86_VIDEO_MSM
+	bool "xf86-video-msm (MSM framebuffer DDX for Xorg)"
+	default n
+
+config BL_PKG_XF86_INPUT_EVDEV
+	bool "xf86-input-evdev (touchscreen/keyboard/trackball)"
 	default n
 
 config BL_PKG_XKBCOMP
@@ -346,6 +412,10 @@ config BL_PKG_MATCHBOX
 
 config BL_PKG_LIBMATCHBOX
 	bool "libmatchbox toolkit"
+	default n
+
+config BL_PKG_MATCHBOX_KEYBOARD
+	bool "matchbox-keyboard (on-screen touchscreen keyboard)"
 	default n
 
 endmenu

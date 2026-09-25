@@ -1,0 +1,19 @@
+name: atk
+version: 2.28.1
+release: 1
+desc: Accessibility toolkit for GTK+ 2 (static; last autotools release)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/atk/2.28/atk-2.28.1.tar.xz
+sha256: cd3a1ea6ecc268a2497f0cd018e970860de24a6d42086919d6bf6c8e8d53f4fc
+depends: [glib]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-gtk-doc CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man" "$PKGDIR/usr/share/gtk-doc"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lgobject-2.0 -lgmodule-2.0 -lglib-2.0 -lffi -lpcre -lpthread|' $(find "$PKGDIR" -name "atk.pc")
+size_budget_kb: 2048

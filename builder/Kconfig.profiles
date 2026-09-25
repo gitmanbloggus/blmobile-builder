@@ -15,6 +15,7 @@ config BL_PROFILE_MINIMAL
 	select BL_PKG_BL_INIT
 	select BL_PKG_BL_KEYMAPS
 	select BL_PKG_CA_CERTIFICATES
+	select BL_PKG_VITAL
 
 config BL_PROFILE_PHONE
 	bool "phone (minimal + dialer + sms)"
@@ -23,6 +24,7 @@ config BL_PROFILE_PHONE
 	select BL_PKG_BL_INIT
 	select BL_PKG_BL_KEYMAPS
 	select BL_PKG_CA_CERTIFICATES
+	select BL_PKG_VITAL
 	select BL_PKG_BL_DIALER
 	select BL_PKG_BL_SMS
 
@@ -33,6 +35,7 @@ config BL_PROFILE_DESKTOP
 	select BL_PKG_BL_INIT
 	select BL_PKG_BL_KEYMAPS
 	select BL_PKG_CA_CERTIFICATES
+	select BL_PKG_VITAL
 	select BL_PKG_FONTCONFIG
 	select BL_PKG_XSERVER
 	select BL_PKG_XINIT

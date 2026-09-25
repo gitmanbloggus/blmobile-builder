@@ -105,7 +105,7 @@ config: CONFIG_FB_MSM_MDP22=y
 build: {}
 ram_cost_kb: 0
 provenance: full-lenny-on-dream kernel/patches/trout-backlight-probe-apply.patch, trout-dim-default.patch
-note: Backlight probe fix + dim default + fake-vsync (gpio97 dies; vsync-gated pans wedge). fbcon rotation stays OFF — enabling it hangs MDP22 console init on trout.
+note: Backlight probe fix + dim default (brightness 255). fbcon rotation stays OFF — enabling it hangs MDP22 console init on trout.
 EOF
 cat > "$root/drv/memory/trout-atags/DRV.yml" <<'EOF'
 name: trout-atags
@@ -135,18 +135,18 @@ drv/
     src/              # out-of-tree source, if any
 ```
 
-Example: `drv/input/s3c2410-ts/`, `drv/gpu/fb-legacy/`
+Example: `drv/display/pl110/`, `drv/gpu/fb-legacy/`
 
 ## `DRV.yml` spec (v1)
 
 ```yaml
-name: s3c2410-ts
+name: pl110-lcd
 type: patch-series | out-of-tree   # no in-tree forks
-kernels: [2.6.26, 2.6.32]           # downstream versions it applies to
-boards: ["*"]                      # or [codename, ...]
-config: CONFIG_TOUCHSCREEN_S3C2410=y
-build: { obj-m: [s3c2410_ts.ko] }
-ram_cost_kb: 32
+kernels: [2.6.32]                  # downstream versions it applies to
+boards: [qemu-arm]                 # or ["*"]
+config: CONFIG_FB_ARMCLCD=y
+build: { obj-y: [armclcd] }
+ram_cost_kb: 64
 ```
 
 ## Rules
@@ -220,40 +220,3 @@ open(dst, 'w').write('\n'.join(out) + '\n')
 print('atag patch: hunk1 %d/%d, hunk2 %d/%d' % (o1, n1, o2, n2))
 EOF
 echo "atag patch generated"
-
-# --- trout fake-vsync patch: generated (counts verified in code) ---
-python3 - "$root/drv/display/trout-panel/patches/03-fake-vsync.patch" <<'EOF'
-import sys
-dst = sys.argv[1]
-msg = ['trout panel vsync (gpio97) fires once after boot then dies; any',
- 'vsync-gated fullscreen update wedges 5s and sticks the driver in',
- 'UPDATING forever (first fbcon flip; X modeset always). Small fb_write',
- 'updates survive via the 60Hz fake-vsync timer. Force the fake path on',
- 'trout (NULL request_vsync); other boards using this client keep vsync.']
-h1 = [' #include <linux/gpio.h>',
- ' #include <mach/msm_fb.h>',
- '+#include <asm/mach-types.h>',
- ' ',
- ' #define LCD_CONTROL_BLOCK_BASE 0x110000']
-h2 = [' \tpanel->panel_data.wait_vsync = toshiba_wait_vsync;',
- ' \tpanel->panel_data.request_vsync = toshiba_request_vsync;',
- '+\tif (machine_is_trout()) {',
- '+\t\tprintk(KERN_INFO "toshiba: trout uses fake vsync (gpio97 dies)\\n");',
- '+\t\tpanel->panel_data.request_vsync = NULL;',
- '+\t}',
- ' \tpanel->panel_data.clear_vsync = toshiba_clear_vsync;',
- ' \tpanel->panel_data.blank = toshiba_blank;',
- ' \tpanel->panel_data.unblank = toshiba_unblank;']
-def ck(b):
-    o = sum(1 for l in b if l[:1] in (' ', '-'))
-    n = sum(1 for l in b if l[:1] in (' ', '+'))
-    return o, n
-o1, n1 = ck(h1); o2, n2 = ck(h2)
-out = (msg + ['--- a/drivers/video/msm/mddi_client_toshiba.c',
- '+++ b/drivers/video/msm/mddi_client_toshiba.c',
- '@@ -22,%d +22,%d @@' % (o1, n1)] + h1 +
- ['@@ -243,%d +243,%d @@' % (o2, n2)] + h2)
-open(dst, 'w').write('\n'.join(out) + '\n')
-print('fake-vsync patch ok')
-EOF
-

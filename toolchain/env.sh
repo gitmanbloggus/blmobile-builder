@@ -1,6 +1,7 @@
 #!/bin/sh
 # toolchain/env.sh — resolve Pins to exports. POSIX sh.
 # Usage: eval "$(toolchain/env.sh --arch <armv4t|armv5te|armv6> [--board <codename>])"
+# Tiers: armv4t (ARM7TDMI) < armv5te (ARM9) < armv6 (ARM11, highest/preferred).
 # Sets: ARCH CROSS_COMPILE KERNEL_CROSS CC STRIP CFLAGS SYSROOT TOOLCHAIN
 #       KERNEL_SRC KERNEL_REF REPO_ARCH BPM_ARCH
 # Exits non-zero on unknown arch. Missing toolchain dirs warn (build fails later, not here).
@@ -41,7 +42,9 @@ cross="$prefix/bin/$target-"
 sysroot="$prefix/$target"
 [ -d "$prefix" ] || echo "env.sh: WARNING: $prefix missing (run toolchain/fetch.sh)" >&2
 
-# kernel cross: trout/armv6 kernels need period arm-eabi-4.3.1
+# kernel cross: trout (2.6.29) kernels need period arm-eabi-4.3.1.
+# leo (2.6.32) builds with the armv6 userland cross (gcc 4.4), so it
+# intentionally keeps the default kcross below.
 kcross="$cross"
 kref_id=""
 if [ -n "$board" ] && [ -f "$root/board/$board/device.yml" ]; then

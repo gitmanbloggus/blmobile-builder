@@ -1,0 +1,22 @@
+name: sdl
+version: 1.2.15
+release: 1
+desc: SDL 1.2 multimedia layer (static, X11 video, dummy audio)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://www.libsdl.org/release/SDL-1.2.15.tar.gz
+sha256: d6d316a793e5e348155f0dd93b979798933fb98aa1edebcc108829d6474aad00
+depends: [libx11, libxext]
+makedepends: []
+build: |
+  # Audio backends off (no ALSA/OSS/ESD/Pulse on device yet — dummy
+  # audio); X11 video on, DGA off. Everything else autodetects against
+  # the hermetic overlay, so the result is deterministic.
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-oss --disable-alsa --disable-esd --disable-pulseaudio --disable-arts --disable-nas --disable-x11-shared --disable-dga --x-includes="$OVERLAY/usr/include" --x-libraries="$OVERLAY/usr/lib" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lX11 -lXext -lxcb -lXau -lXdmcp -lpthread -lm -ldl|' $(find "$PKGDIR" -name "sdl.pc")
+size_budget_kb: 8192

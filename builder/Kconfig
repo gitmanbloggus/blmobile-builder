@@ -4,15 +4,15 @@ comment "Hardware truth lives in board/<codename>/device.yml. Kconfig only selec
 
 config BL_BOARD
 	string "Target board codename"
-	default "openmoko-neo"
+	default "qemu-arm"
 	help
 	  Must match a directory in board/<codename>/ with a
-	  device.yml. Example: openmoko-neo, calypso-c115.
+	  device.yml. Example: qemu-arm, htc-dream.
 	  Set via: make defconfig BOARD=<codename>
 
 config BL_KERNEL_REF
 	string "Downstream kernel ref id"
-	default "s3c24xx-2.6.32"
+	default "versatile-2.6.32"
 	help
 	  Must match an id in toolchain/kernel-refs.yml.
 	  The kernel tree is also the source of the Kconfig

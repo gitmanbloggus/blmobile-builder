@@ -1,0 +1,19 @@
+name: gdk-pixbuf
+version: 2.36.12
+release: 1
+desc: Image loaders for GTK+ 2 (static, png+jpeg built in, no modules)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/gdk-pixbuf/2.36/gdk-pixbuf-2.36.12.tar.xz
+sha256: fff85cf48223ab60e3c3c8318e2087131b590fd6f1737e42cb3759a3b427a334
+depends: [glib, libpng, libjpeg]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-gtk-doc --disable-man --disable-introspection --disable-modules --without-libtiff --with-included-loaders=png,jpeg --with-x11 CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/bin" "$PKGDIR/usr/share/man" "$PKGDIR/usr/share/gtk-doc"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lgobject-2.0 -lgmodule-2.0 -lglib-2.0 -lffi -lpcre -lpthread -lpng16 -lz -ljpeg|' $(find "$PKGDIR" -name "gdk-pixbuf-2.0.pc")
+size_budget_kb: 4096

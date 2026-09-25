@@ -6,8 +6,9 @@
 #     steps: toolchain kernel packages rootfs image all
 #     default steps (fast): defconfig rootfs image
 #     'all' = toolchain kernel packages rootfs image (hours)
-#   buildctl install <board>[/variant] [--clean] <mnt> extract rootfs.tar.gz to mounted p3
-#   buildctl boot <board>[/variant]                   fastboot boot the boot.img (RAM-boot, never flash)
+#   buildctl install <board>[/variant] [--clean] [--fat <p1dir>] <mnt>  extract rootfs.tar.gz to mounted p3
+#     (--fat: sd-boot boards also copy bootfiles/ to the mounted p1 FAT32)
+#   buildctl boot <board>[/variant]                   boot it: fastboot boot (trout), qemu-system-arm (qemu)
 #   buildctl ssh <board>                              ssh to the board over usb0
 #   buildctl serve [port]                             serve packages/repo over HTTP (for on-device bpm)
 #
@@ -93,11 +94,18 @@ cmd_build() {
 }
 
 cmd_install() {
-	[ $# -ge 2 ] || die "usage: buildctl install <board>[/variant] [--clean] <mountpoint>"
+	[ $# -ge 2 ] || die "usage: buildctl install <board>[/variant] [--clean] [--fat <p1dir>] <mountpoint>"
 	parse_spec "$1"; shift
-	clean=0
-	[ "${1:-}" = "--clean" ] && { clean=1; shift; }
-	mnt="$1"
+	clean=0; fat=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--clean) clean=1; shift ;;
+			--fat) fat="$2"; shift 2 ;;
+			-*) die "usage: buildctl install <board>[/variant] [--clean] [--fat <p1dir>] <mountpoint>" ;;
+			*) break ;;
+		esac
+	done
+	mnt="${1:?usage: buildctl install <board>[/variant] [--clean] [--fat <p1dir>] <mountpoint>}"
 	[ -d "$mnt" ] || die "$mnt is not a directory (mount p3 first)"
 	[ -f "$OUT/rootfs.tar.gz" ] || die "no $OUT/rootfs.tar.gz (build first)"
 	if [ "$clean" -eq 1 ]; then
@@ -107,11 +115,45 @@ cmd_install() {
 	tar -xzpf "$OUT/rootfs.tar.gz" -C "$mnt" --strip-components=1 --overwrite
 	sync
 	echo "buildctl: installed $OUT/rootfs.tar.gz -> $mnt"
+	# sd-boot (HaRET): bootfiles go to the p1 FAT32 root, next to haret.exe.
+	if [ -n "$fat" ]; then
+		[ -d "$fat" ] || die "$fat is not a directory (mount p1 first)"
+		[ -d "$OUT/bootfiles" ] || die "no $OUT/bootfiles (build image first)"
+		cp "$OUT/bootfiles"/zImage "$OUT/bootfiles"/initramfs.cpio.gz "$OUT/bootfiles"/startup.txt "$fat/"
+		sync
+		echo "buildctl: installed $OUT/bootfiles/ -> $fat"
+	fi
 }
 
 cmd_boot() {
 	[ $# -eq 1 ] || die "usage: buildctl boot <board>[/variant]"
 	parse_spec "$1"
+	method="$(sed -n 's/^  method: //p' "$ROOT/board/$BOARD/device.yml" | head -n1)"
+	if [ "$method" = "sd-boot" ]; then
+		die "$BOARD is sd-boot (HaRET): copy $OUT/bootfiles/ to the SD p1 FAT32 root and run haret.exe — no fastboot boot"
+	fi
+	if [ "$method" = "qemu" ]; then
+		command -v qemu-system-arm >/dev/null || die "qemu-system-arm not found"
+		[ -f "$OUT/zImage" ] || die "no $OUT/zImage (build image first)"
+		[ -f "$OUT/initramfs.cpio.gz" ] || die "no $OUT/initramfs.cpio.gz (build image first)"
+		cmdline="$(sed -n 's/^  cmdline: *"\([^"]*\)".*/\1/p' "$ROOT/board/$BOARD/device.yml" | head -n1)"
+		cfg="$BUILDER/.config"
+		mem="$(sed -n 's/^CONFIG_BL_BOARD_QEMU_MEM="\(.*\)"/\1/p' "$cfg" 2>/dev/null | head -n1)"
+		extra="$(sed -n 's/^CONFIG_BL_BOARD_QEMU_EXTRA_ARGS="\(.*\)"/\1/p' "$cfg" 2>/dev/null | head -n1)"
+		[ -n "$mem" ] || mem=128
+		# shellcheck disable=SC2086
+		echo "buildctl: booting $OUT in qemu-system-arm (Ctrl-A X to quit)"
+		if [ -f "$OUT/full.img" ]; then
+			exec qemu-system-arm -M versatilepb -m "$mem" -kernel "$OUT/zImage" \
+				-initrd "$OUT/initramfs.cpio.gz" -sd "$OUT/full.img" \
+				-append "$cmdline" -nographic $extra
+		else
+			echo "buildctl: note: no $OUT/full.img (SD_IMG off?) — root mounts will fail, initramfs shell only" >&2
+			exec qemu-system-arm -M versatilepb -m "$mem" -kernel "$OUT/zImage" \
+				-initrd "$OUT/initramfs.cpio.gz" \
+				-append "$cmdline" -nographic $extra
+		fi
+	fi
 	[ -f "$OUT/boot.img" ] || die "no $OUT/boot.img (build first)"
 	command -v fastboot >/dev/null || die "fastboot not found"
 	echo "buildctl: RAM-booting $OUT/boot.img (never flashing)"
@@ -124,6 +166,7 @@ cmd_ssh() {
 	# per-board SSH endpoints (usb0 gadget conventions)
 	case "$BOARD" in
 		htc-dream) exec ssh -o HostKeyAlgorithms=+ssh-rsa root@192.168.0.202 "$@" ;;
+		htc-hd2) exec ssh -o HostKeyAlgorithms=+ssh-rsa root@192.168.0.203 "$@" ;;
 		*) die "no SSH endpoint known for $BOARD" ;;
 	esac
 }

@@ -1,6 +1,6 @@
 name: bl-keymaps
 version: 0.1.0
-release: 2
+release: 3
 desc: Console keymaps + board loader hook (trout first)
 license: MIT
 arch: [any]

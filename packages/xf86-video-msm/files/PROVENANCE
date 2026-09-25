@@ -1,0 +1,15 @@
+# Provenance for files/ vendored content (xf86-video-msm recipe).
+#
+# linux/msm_mdp.h + drm/kgsl_drm.h: quic-era MSM kernel headers, copied
+# from the Debian xf86-video-msm source package
+# (xf86-video-msm_1.0.1+git20100122.5f7df591-3.debian.tar.gz,
+# debian/include/). They carry every MSMFB_/MDP_ symbol the 1.0.1 DDX
+# needs (page protection, cursor, GEM blit), which the android-msm
+# 2.6.29/2.6.32 trees both lack. License headers kept intact in-file
+# (GPL-2.0 msm_mdp.h, BSD kgsl_drm.h). If ioctl numbers ever mismatch the
+# GALOULA framebuffer at runtime, re-harvest from a 2.6.32 trout tree.
+#
+# no-neon-memsets.c: ours (see header inside), replaces neon_memsets.c.
+#
+# xorg.conf: ours, trout-tuned, msm-generic (leo reuses until it needs
+# its own).

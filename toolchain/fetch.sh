@@ -47,14 +47,19 @@ fetch_kernel() {
 
 if [ "$do_kernels" -eq 1 ]; then
 	awk -v only="$only_ref" '
-		/^  - id: / { id=$3 }
+		function emit() { if (id != "" && (only == "" || only == id)) print id "|" repo "|" (has_b ? branch : "") "|" (has_s ? sha : "") }
+		/^  - id: / { emit(); id=$3; repo=""; branch=""; sha=""; has_b=0; has_s=0 }
 		/^    repo: / { repo=$2 }
 		/^    branch: / { branch=$2; has_b=1 }
 		/^    tag_or_sha: / { sha=$2; has_s=1 }
-		/^$/ { if (id != "" && (only == "" || only == id)) print id "|" repo "|" (has_b ? branch : "") "|" (has_s ? sha : ""); id=""; repo=""; branch=""; sha=""; has_b=0; has_s=0 }
-		END { if (id != "" && (only == "" || only == id)) print id "|" repo "|" (has_b ? branch : "") "|" (has_s ? sha : "") }
+		/^$/ { emit(); id=""; repo=""; branch=""; sha=""; has_b=0; has_s=0 }
+		END { emit() }
 	' "$kref" | while IFS='|' read -r id repo branch sha; do
 		[ -n "$id" ] || continue
+		if [ -z "$repo" ]; then
+			echo "-- $id is prebuilt (vendored, nothing to fetch)"
+			continue
+		fi
 		fetch_kernel "$id" "$repo" "$branch" "$sha"
 	done
 fi

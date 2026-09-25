@@ -3,6 +3,8 @@ version: 1.1.24
 release: 1
 desc: musl libc runtime staged from the pinned toolchain
 license: MIT
+# armv6 (ARM11 highest tier) excluded on purpose: ARM11 boards use period
+# armel/glibc userland + the arm32l static-busybox fallback (no musl repo yet).
 arch: [armv4t, armv5te]
 source: toolchain
 sha256: skip

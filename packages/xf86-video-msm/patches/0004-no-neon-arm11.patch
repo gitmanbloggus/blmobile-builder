@@ -1,0 +1,140 @@
+ARM11 has no NEON: drop NEON flags/sources, swap neon_memcpy/memmove
+calls for libc (same pattern as OE's no_neon htcdream patch), drop the
+arm_neon.h include + decls, provide plain-C memset16/32 via
+files/no-neon-memsets.c (copied in by the recipe).
+--- a/src/Makefile.am
++++ b/src/Makefile.am
+@@ -12,13 +12,7 @@
+ msm_drv_la_LIBADD += $(DRI2_LIBS)
+ endif
+ 
+-NEON_CFLAGS=-march=armv7-a -mfpu=neon -mfloat-abi=softfp
+-NEON_CCASFLAGS=$(NEON_CFLAGS) -mthumb-interwork
+-NEON_ASFLAGS=-k -mcpu=cortex-a8 $(NEON_CCASFLAGS)
+-
+-AM_CFLAGS = @XORG_CFLAGS@ @DRI_CFLAGS@ @DRI2_CFLAGS@ $(NEON_CFLAGS) -Wall -Werror
+-AM_ASFLAGS = $(NEON_ASFLAGS)
+-AM_CCASFLAGS = $(NEON_CCASFLAGS)
++AM_CFLAGS = @XORG_CFLAGS@ @DRI_CFLAGS@ @DRI2_CFLAGS@ -Wall
+ 
+ msm_drv_la_LTLIBRARIES = msm_drv.la
+ msm_drv_la_LDFLAGS = -module -avoid-version
+@@ -37,9 +31,7 @@
+ 	 msm-swfill.c \
+ 	 msm-hwrender.c \
+ 	 msm-pixmap.c \
+-	 neon_memsets.c \
+-	 neon_memcpy.S \
+-	 neon_memmove.S \
++	 no-neon-memsets.c \
+ 	$(MSM_DRI_SRCS)
+ 
+ 
+--- a/src/msm-swrender.c
++++ b/src/msm-swrender.c
+@@ -1900,9 +1900,9 @@
+ swCopyRect16BppFixedWidth_Unaligned(unsigned char *dst, unsigned char *src, int w, int h, int xdir, int ydir, int dpitch, int spitch, BOOL rowsOverlap, BOOL blockSignalsForVFP)
+ {
+    // It's critically important to keep in mind what the ordering requirements are for the functions below.  The following rules must be followed:
+-   // (1) neon_memcpy() and memcpy() should only be called when 'rowsOverlap' is false.
+-   //     (These functions are usually faster than neon_memmove() and memmove(), so they are preferred when possible.)
+-   // (2) neon_memmove() and memmove() *MUST* be called when 'rowsOverlap' is true.
++   // (1) memcpy() and memcpy() should only be called when 'rowsOverlap' is false.
++   //     (These functions are usually faster than memmove() and memmove(), so they are preferred when possible.)
++   // (2) memmove() and memmove() *MUST* be called when 'rowsOverlap' is true.
+    // (3) Calls to X_memcpy()/X_memmove() for multiple rows must be ordered by ydir.  However, since spitch and dpitch have signs that match xdir and ydir,
+    //     it is sufficient to calculate source and destination address with spitch and dpitch to guarantee this ordering.
+    // (4) Single calls to swCopy16BppSmallFixedWidths1Row_Unaligned(), swCopy16BppSmallFixedWidths2Rows_Unaligned(), and swCopy16BppSmallFixedWidths4Rows_Unaligned()
+@@ -1920,14 +1920,14 @@
+    if (w >= 16)
+    {
+       // Just check for rows overlapping, which is all that is needed to distinguish between memmove() and memcpy().
+-      // NOTE: memcpy() is generally faster than neon_memcpy() up to about 128 bytes and specialized draw functions are faster for up to 32 bytes.
++      // NOTE: memcpy() is generally faster than memcpy() up to about 128 bytes and specialized draw functions are faster for up to 32 bytes.
+       if (rowsOverlap)
+       {
+          if (w > 64) {
+-            DRAW_MULTIPLE_ROWS_WITH_MEMORY_COPY_NO_NARROW_COPIES(neon_memmove, BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS, UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS);
++            DRAW_MULTIPLE_ROWS_WITH_MEMORY_COPY_NO_NARROW_COPIES(memmove, BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS, UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS);
+          }
+          else if (w == 64) {
+-            DRAW_MULTIPLE_ROWS_WITH_MEMORY_COPY(neon_memmove, BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS, UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS);
++            DRAW_MULTIPLE_ROWS_WITH_MEMORY_COPY(memmove, BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS, UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS);
+          }
+          else {
+             DRAW_MULTIPLE_ROWS_WITH_MEMORY_COPY(memmove, SIGNAL_BLOCK_NOOP, SIGNAL_BLOCK_NOOP);
+@@ -1936,10 +1936,10 @@
+       else
+       {
+          if (w > 64) {
+-            DRAW_MULTIPLE_ROWS_WITH_MEMORY_COPY_NO_NARROW_COPIES(neon_memcpy, BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS, UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS);
++            DRAW_MULTIPLE_ROWS_WITH_MEMORY_COPY_NO_NARROW_COPIES(memcpy, BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS, UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS);
+          }
+          else if (w == 64) {
+-            DRAW_MULTIPLE_ROWS_WITH_MEMORY_COPY(neon_memcpy, BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS, UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS);
++            DRAW_MULTIPLE_ROWS_WITH_MEMORY_COPY(memcpy, BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS, UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS);
+          }
+          else {
+             DRAW_MULTIPLE_ROWS_WITH_MEMORY_COPY(memcpy, SIGNAL_BLOCK_NOOP, SIGNAL_BLOCK_NOOP);
+@@ -1969,11 +1969,11 @@
+       h -= ONE_ROW;
+ 
+       // Handle remaining cases -- including reverse (buffered) copies.
+-      // NOTE: memcpy() is generally faster than neon_memcpy() up to about 128 bytes.
++      // NOTE: memcpy() is generally faster than memcpy() up to about 128 bytes.
+       if (xdir >= 0 || !rowsOverlap) {
+          if (w >= 128) {
+             BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS();
+-            neon_memcpy(dst, src, w);
++            memcpy(dst, src, w);
+             UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS();
+          }
+          else
+@@ -1982,7 +1982,7 @@
+       else {
+          if (w >= 128) {
+             BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS();
+-            neon_memmove(dst, src, w);
++            memmove(dst, src, w);
+             UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS();
+          }
+          else
+@@ -2025,11 +2025,11 @@
+       h -= ONE_ROW;
+ 
+       // Handle remaining cases -- including reverse (buffered) copies.
+-      // NOTE: memcpy() is generally faster than neon_memcpy() up to about 128 bytes.
++      // NOTE: memcpy() is generally faster than memcpy() up to about 128 bytes.
+       if (xdir >= 0 || !rowsOverlap) {
+          if (w >= 42) {
+             BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS();
+-            neon_memcpy(dst, src,  w * BYTES_PER_24BPP_PIXEL);
++            memcpy(dst, src,  w * BYTES_PER_24BPP_PIXEL);
+             UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS();
+          }
+          else
+@@ -2038,7 +2038,7 @@
+       else {
+          if (w >= 42) {
+             BLOCK_SIGNALS_BEFORE_VFP_OPERATIONS();
+-            neon_memmove(dst, src,  w * BYTES_PER_24BPP_PIXEL);
++            memmove(dst, src,  w * BYTES_PER_24BPP_PIXEL);
+             UNBLOCK_SIGNALS_AFTER_VFP_OPERATIONS();
+          }
+          else
+--- a/src/msm-swblits.h
++++ b/src/msm-swblits.h
+@@ -38,13 +38,6 @@
+ #include <stdint.h>
+ #include <stdlib.h>
+ 
+-/* Neon intrinsics are part of the ARM or GCC compiler used.                                                              */
+-/* Tested with: /pkg/asw/compilers/gnu/codesourcery/arm-2008q3-72/lib/gcc/arm-none-linux-gnueabi/4.3.2/include/arm_neon.h */
+-#include <arm_neon.h>
+-
+-/* These are NEON-optimized functions linked to by various tests.  */
+-extern void * neon_memcpy (void * dest, const void * source, unsigned int numBytes);
+-extern void * neon_memmove (void * dest, const void * source, unsigned int numBytes);
+ extern void memset16(uint16_t *dst, uint16_t value, int count);
+ extern void memset32(uint32_t *dst, uint32_t value, int count);
+ 

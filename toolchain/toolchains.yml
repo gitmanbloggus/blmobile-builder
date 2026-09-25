@@ -1,4 +1,9 @@
 default: gcc-4.9-musl-armv5te
+# CPU tiers (low -> high): ARM7TDMI (armv4t) < ARM9 (armv5te) < ARM11 (armv6, highest).
+# ARM11/armv6 is the preferred tier: certain software assumes ARMv6 media/
+# unaligned-access instructions and can fail (illegal instruction or
+# missing-feature workarounds) on ARM7/ARM9 builds. armv4t/armv5te stay
+# supported for 32 MB targets but expect per-package issues there.
 toolchains:
   - name: gcc-4.9-musl-armv5te   # ARM9 primary
     gcc: "4.9.4"
@@ -20,9 +25,10 @@ toolchains:
     cflags: "-Os -march=armv6 -mtune=arm1136j-s -msoft-float -marm"
     source: AOSP platform/prebuilt, branch donut-release, sparse linux-x86/toolchain/arm-eabi-4.3.1
     note: 32-bit x86 binaries — need IA32 compat or the i386 container. 2.6.29 fails on modern GCC.
-  - name: gcc-4.4-arm-linux-gnueabi  # htc-dream (trout) userland
+  - name: gcc-4.4-arm-linux-gnueabi  # ARM11 (armv6) userland: htc-dream (trout), htc-hd2 (leo)
     gcc: "4.4"
     libc: glibc-2.x-armel
     target: arm-linux-gnueabi
     march: armv6
     cflags: "-Os -march=armv6 -msoft-float -marm"
+    note: highest tier (ARM11/ARMv6). Preferred for software needing ARMv6+.

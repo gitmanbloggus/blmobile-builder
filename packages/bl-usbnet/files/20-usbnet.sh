@@ -1,8 +1,9 @@
 #!/bin/sh
 # rc.local.d hook from bl-usbnet: USB gadget networking for SSH access.
-# Loads g_ether (stays a module per the 2.6.29 Kconfig-choice note in the
-# trout fragment) and raises usb0 (192.168.0.202, full-lenny convention
-# so existing host scripts keep working). Result to /tmp/usbnet.status.
+# Loads g_ether (a module both in the old 2.6.29 trout fragment policy
+# and in the vendored 2.6.32 GALOULA modules) and raises usb0
+# (192.168.0.202, full-lenny convention so existing host scripts keep
+# working). Result to /tmp/usbnet.status.
 if ! modprobe g_ether 2>/dev/null; then
 	echo "usbnet: no g_ether module" > /tmp/usbnet.status
 	exit 0

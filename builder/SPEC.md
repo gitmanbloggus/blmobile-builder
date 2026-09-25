@@ -18,8 +18,9 @@ builder/
   configs/<board>[_<variant>]_defconfig
   scripts/kconfig-find.sh   # conf/mconf via KERNEL_SRC or system
   mkrootfs.sh        # rootfs from bpm repo + modules + authorized_keys
-  mkimage.sh         # boot.img (trout header-clone contract) + full.img
+  mkimage.sh         # boot.img (trout header-clone contract) + full.img, or sd-boot bootfiles/
   mkinitramfs.sh     # our own initramfs (busybox + /init, no android/lenny)
+  mk-haret-startup.sh # startup.txt for HaRET sd-boot boards (from device.yml)
   mk-sd.sh           # p1 FAT32 / p2 ext3 / p3 ext3 layout (--dev or --img)
   initramfs/init     # mdev + static nodes + mount root + switch_root
 ```

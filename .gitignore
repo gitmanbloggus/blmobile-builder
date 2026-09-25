@@ -8,6 +8,8 @@ toolchain/prefix/
 toolchain/build/
 toolchain/host/
 *.img
+zImage
+uImage
 *.cpio.gz
 *.tar.gz
 *.tar.bz2

@@ -1,0 +1,23 @@
+name: gtk1
+version: 1.2.10
+release: 1
+desc: GTK+ 1.2 legacy toolkit (static; for old apps and patching new ones)
+license: LGPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/gtk+/1.2/gtk+-1.2.10.tar.gz
+sha256: 3fb843ea671c89b909fd145fa09fd2276af3312e58cbab29ed1c93b462108c34
+depends: [glib12, libx11, libxext]
+makedepends: []
+build: |
+  # gtk 1.2 probes glib via the glib-config script, not pkg-config:
+  # overlay bin dir must be on PATH (glib12 stages it there).
+  export PATH="$OVERLAY/usr/bin:$PATH"
+  export LIBS="-lxcb -lXau -lXdmcp -lpthread"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-nls --with-x --x-includes="$OVERLAY/usr/include" --x-libraries="$OVERLAY/usr/lib" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man" "$PKGDIR/usr/bin"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lglib -lX11 -lXext -lxcb -lXau -lXdmcp -lpthread -lm|' $(find "$PKGDIR" -name "gtk+.pc")
+size_budget_kb: 8192

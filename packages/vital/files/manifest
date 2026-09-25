@@ -1,0 +1,6 @@
+# vital base set — installed by the vital metapackage (packages/vital).
+# One package per line; mirrored in that recipe's depends:.
+busybox
+bl-init
+bl-keymaps
+ca-certificates

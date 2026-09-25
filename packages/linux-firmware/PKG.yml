@@ -1,0 +1,26 @@
+name: linux-firmware
+version: 20240909
+release: 1
+desc: Curated wifi firmware subset (wl1251/bcm4329/libertas) + licences
+license: Firmware-redist (see LICENCE.wl1251/broadcom_bcm43xx/Marvell)
+arch: [armv4t, armv5te, armv6]
+source: https://cdn.kernel.org/pub/linux/kernel/firmware/linux-firmware-20240909.tar.gz
+sha256: ec24fe121777b61b6d871ed075d1e548c458ea3fe0671019597320cb839228e7
+depends: []
+makedepends: []
+build: |
+  # Full 586 MB tarball is the only pinned distribution form; only the
+  # board-relevant subset below is staged. Fail early if layout drifts.
+  ls ti-connectivity/wl1251-fw.bin brcm/brcmfmac4329-sdio.bin brcm/bcm4329-fullmac-4.bin
+  ls libertas/sd8686_v9.bin libertas/sd8686_v9_helper.bin
+  ls WHENCE LICENCE.wl1251 LICENCE.broadcom_bcm43xx LICENCE.Marvell
+package: |
+  mkdir -p "$PKGDIR/lib/firmware/ti-connectivity" "$PKGDIR/lib/firmware/brcm" "$PKGDIR/lib/firmware/libertas" "$PKGDIR/usr/share/doc/linux-firmware"
+  # htc-dream (TI wl1251) and htc-hd2 (BCM4329) bring-up firmware.
+  # Per-device NVS/calibration (*-nvs.bin, brcm .txt) is NEVER shipped
+  # here (bin/SPEC.md rule 4): extract from the live device at bring-up.
+  cp ti-connectivity/wl1251-fw.bin "$PKGDIR/lib/firmware/ti-connectivity/"
+  cp brcm/brcmfmac4329-sdio.bin brcm/bcm4329-fullmac-4.bin "$PKGDIR/lib/firmware/brcm/"
+  cp libertas/sd8686_v9.bin libertas/sd8686_v9_helper.bin libertas/lbtf_sdio.bin libertas/usb8388_v9.bin "$PKGDIR/lib/firmware/libertas/"
+  cp WHENCE LICENCE.wl1251 LICENCE.broadcom_bcm43xx LICENCE.Marvell "$PKGDIR/usr/share/doc/linux-firmware/"
+size_budget_kb: 4096

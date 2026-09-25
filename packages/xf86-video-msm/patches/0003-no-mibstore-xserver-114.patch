@@ -1,0 +1,21 @@
+Ubuntu kill-mibstore precedent (mibstore.h removed in xserver 1.14):
+drop the include and the one miInitializeBackingStore() call.
+xf86SetBackingStore() stays (still present in 1.19).
+--- a/src/msm-driver.c
++++ b/src/msm-driver.c
+@@ -41,7 +41,6 @@
+ #include "xf86Crtc.h"
+ 
+ #include "mipointer.h"
+-#include "mibstore.h"
+ #include "micmap.h"
+ #include "fb.h"
+ #include "dixstruct.h"
+@@ -948,7 +947,6 @@
+    xf86SetBlackWhitePixels(pScreen);
+ 
+    /* Set up the backing store */
+-   miInitializeBackingStore(pScreen);
+    xf86SetBackingStore(pScreen);
+ 
+    if (pMsm->accel) {

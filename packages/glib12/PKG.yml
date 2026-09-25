@@ -1,0 +1,19 @@
+name: glib12
+version: 1.2.10
+release: 1
+desc: GLib 1.2 for GTK+ 1.2 (static; ships glib-config)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/glib/1.2/glib-1.2.10.tar.gz
+sha256: 6e1ce7eedae713b11db82f11434d455d8a1379f783a79812cd2e05fc024a8d9f
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lpthread -lm|' $(find "$PKGDIR" -name "glib.pc")
+size_budget_kb: 2048

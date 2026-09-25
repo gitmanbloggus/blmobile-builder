@@ -14,18 +14,18 @@ drv/
     src/              # out-of-tree source, if any
 ```
 
-Example: `drv/input/s3c2410-ts/`, `drv/gpu/fb-legacy/`
+Example: `drv/display/pl110/`, `drv/gpu/fb-legacy/`
 
 ## `DRV.yml` spec (v1)
 
 ```yaml
-name: s3c2410-ts
+name: pl110-lcd
 type: patch-series | out-of-tree   # no in-tree forks
-kernels: [2.6.26, 2.6.32]           # downstream versions it applies to
-boards: ["*"]                      # or [codename, ...]
-config: CONFIG_TOUCHSCREEN_S3C2410=y
-build: { obj-m: [s3c2410_ts.ko] }
-ram_cost_kb: 32
+kernels: [2.6.32]                  # downstream versions it applies to
+boards: [qemu-arm]                 # or ["*"]
+config: CONFIG_FB_ARMCLCD=y
+build: { obj-y: [armclcd] }
+ram_cost_kb: 64
 ```
 
 ## Rules

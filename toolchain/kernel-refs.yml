@@ -1,13 +1,26 @@
 kernels:
-  - id: s3c24xx-2.6.32
-    repo: https://github.com/.../s3c24xx-2.6.32.git
-    tag_or_sha: abc1234
-    headers_pkg: linux-headers-2.6.32-s3c24xx
-  - id: trout-2.6.29-donut
+  - id: versatile-2.6.32
+    repo: https://github.com/torvalds/linux
+    branch: v2.6.32.27
+    tag_or_sha: v2.6.32.27
+    base_defconfig: versatile_defconfig
+    fragment: toolchain/configs/versatile-qemu.config
+    headers_pkg: linux-headers-2.6.32-versatile
+    note: mainline exception (qemu needs no downstream tree): highest 2.6.32 stable mirror-kept by kernel.org. Shallow-clones the v2.6.32.27 tag. Builds with the musl cross (gcc 4.9); same timeconst.pl host patch as the MSM trees.
+  - id: trout-2.6.32-galoula
+    kind: prebuilt
+    image: bin/qcom/msm7201a/htc-dream/zImage
+    image_sha256: ba0c88a7d555d81b136b5288f7945e86aac09402ed14f281989fd75693fe0e5b
+    modules: bin/qcom/msm7201a/htc-dream/Modules-2.6.32_GALOULA-001.tar.bz2
+    modules_sha256: 3348c0feb823c34858c45dd3b9f6e6a8e00cb5e47ee47a07851c76964a6ee073
+    origin: http://www.galoula.net/fr/Tutoriels/HTC-DREAM-G1/FTP/Native_Debian/2.6.32_GALOULA-001/zImage
+    headers_pkg: none (prebuilt image; no headers to install)
+    note: vendored 2.6.32 zImage (1985484 bytes ARM zImage) + matching modules (149 .ko incl. g_ether, msm_wifi). Replaces the 2.6.29 source build, whose framebuffer froze Xorg. No compilation, no drv patches; boot.img keeps the proven trout header contract (same SPL).
+  - id: leo-2.6.32-froyo
     repo: https://github.com/Andproject/kernel_msm
-    branch: android-msm-2.6.29-donut
-    tag_or_sha: a8089eb4931cbf63877963ecb09e6330c5888cdb
-    base_defconfig: msm_defconfig
-    fragment: toolchain/configs/msm7201a-trout.config
-    headers_pkg: linux-headers-2.6.29-trout
-    note: upstream android.git.kernel.org msm branch is gone; googlesource keeps 2.6.35+ only. Host patch needed: kernel/timeconst.pl defined(@array) for Perl >= 5.22.
+    branch: android-msm-2.6.32-froyo
+    tag_or_sha: TBD-leo-bringup
+    base_defconfig: htcleo_defconfig
+    fragment: toolchain/configs/qsd8250-leo.config
+    headers_pkg: linux-headers-2.6.32-leo
+    note: htc-hd2 (leo/QSD8250) bring-up ref, unverified. Pin to a tested SHA on first boot; 2.6.32 builds with the armv6 userland cross (gcc 4.4), no AOSP prebuilt needed. Same timeconst.pl host patch as trout.

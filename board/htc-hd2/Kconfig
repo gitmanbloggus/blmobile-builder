@@ -1,0 +1,15 @@
+# Board-specific tunables for htc-hd2 (leo/QSD8250). Hardware truth stays in device.yml.
+
+config BL_BOARD_HD2_ROOT
+	string "HD2 SD root device"
+	default "/dev/mmcblk0p3"
+	help
+	  SD layout: p1 FAT32, p2 ext3 spare, p3 ext3 rootfs.
+	  Baked into the kernel via CONFIG_CMDLINE_FORCE.
+
+config BL_BOARD_HD2_USB_NET
+	bool "USB gadget Ethernet (g_ether, usb0 192.168.0.203)"
+	default y
+	help
+	  Primary networking: g_ether module + usb0.
+	  WiFi (BCM4329) is future work — see bin/qcom/qsd8250/BLOB.yml.

@@ -1,0 +1,28 @@
+codename: htc-hd2
+marketing_name: HTC HD2 (leo)
+soc: qsd8250
+arch: armv6
+ram_mb: 448
+kernel:
+  ref: leo-2.6.32-froyo
+  defconfig: htcleo_defconfig
+  fragment: toolchain/configs/qsd8250-leo.config
+  cmdline: "console=tty0 no_console_suspend=1 root=/dev/mmcblk0p3 rootdelay=2"
+boot:
+  method: sd-boot
+  loader: haret          # HaRET (haret.exe) run from WinMo reads startup.txt off p1
+  base: "0x11800000"     # = HaRET ramaddr (leo convention)
+  ramdisk: "0x14000000"
+  tags: "0x10000100"
+  pagesize: 2048
+  mtype: 2524            # HaRET machine type for leo
+  ramsize: "0x1E400000"  # leo HaRET convention; confirm on hardware
+  initrd_offset: "0x00a00000"  # leo HaRET convention
+  bootfiles: [zImage, initramfs.cpio.gz, startup.txt]  # raw files on p1 FAT32
+partitions:
+  boot: { size_mb: 8 }
+  system: { size_mb: 512 }
+display: { width: 480, height: 800, panel: leo-atmel-43wvga }
+input: [leo-keypad, atmel-mxt-touch, proximity, lis3lv02-accel]
+serial: none
+blobs: [qcom-qsd8250-fw]

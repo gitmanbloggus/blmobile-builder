@@ -1,0 +1,21 @@
+name: matchbox-keyboard
+version: 0.1+svn20080916
+release: 1
+desc: On-screen touchscreen keyboard for matchbox/X (static)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: https://archive.debian.org/debian/pool/main/m/matchbox-keyboard/matchbox-keyboard_0.1+svn20080916.orig.tar.gz
+sha256: 76d92da85303cebce374e94f44732c114dea2a6b39a03cc91c615ef0e8196737
+depends: [libfakekey, libxft, expat, libx11]
+makedepends: []
+build: |
+  # No pre-generated configure in the tarball: needs host
+  # autoconf/automake/libtool (same host assumed by build.sh already).
+  autoreconf -fi
+  export LIBS="-lxcb -lXau -lXdmcp -lpthread"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  rm -rf "$PKGDIR/usr/share/man"
+size_budget_kb: 2048

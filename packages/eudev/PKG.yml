@@ -1,0 +1,19 @@
+name: eudev
+version: 3.2.14
+release: 1
+desc: libudev only, no daemon (for xf86-input-evdev)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: https://github.com/eudev-project/eudev/releases/download/v3.2.14/eudev-3.2.14.tar.gz
+sha256: 8da4319102f24abbf7fff5ce9c416af848df163b29590e666d334cc1927f006f
+depends: []
+makedepends: []
+build: |
+  # Standalone libudev without systemd: daemon, helpers, blkid, selinux
+  # and kmod support all off; only src/libudev gets built.
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-programs --disable-blkid --disable-selinux --disable-manpages --disable-kmod --disable-mtd_probe CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) -C src/libudev
+package: |
+  make -C src/libudev install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+size_budget_kb: 1024

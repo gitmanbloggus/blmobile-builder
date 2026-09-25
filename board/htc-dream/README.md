@@ -4,16 +4,19 @@ T-Mobile G1 / ADP1. Qualcomm MSM7201A (ARM11 ARMv6, 528 MHz),
 Adreno 130, 192 MB RAM, 256 MB NAND, microSD. No NAND flashing for
 bring-up — `fastboot boot` only.
 
-Provenance: `full-lenny-on-dream` (2.6.29-donut trout tree,
-`toolchain/configs/msm7201a-trout.config` is its kernel fragment).
+Provenance: vendored 2.6.32 GALOULA zImage + matching modules
+(`bin/qcom/msm7201a/htc-dream/`, pinned in
+`toolchain/kernel-refs.yml#trout-2.6.32-galoula`; upstream:
+galoula.net HTC-DREAM-G1 Native_Debian tutorial). Replaces the
+2.6.29-donut source build, whose framebuffer froze Xorg.
 
 ## Status
 
 | Part     | State      | Notes |
 |----------|------------|-------|
 | BOOT     | ok         | `fastboot boot` boot.img; raw zImage alone hangs (needs kernel+ramdisk, trout header contract) |
-| DISPLAY  | partial    | portrait fbcon kept as boot indicator (logs + backlight = alive); rotation off, MDP22 kept for X later |
-| TOUCH    | unverified | synaptics-i2c-rmi enabled, input check pending |
+| DISPLAY  | partial    | 2.6.32 GALOULA framebuffer unfreezes Xorg (the 2.6.29 MDP22 fb froze the screen); portrait fbcon kept as boot indicator, rotation off |
+| TOUCH    | unverified | synaptics input check pending against the 2.6.32 input stack |
 | GSM      | broken     | voice/radio out of scope; AMSS 6225 assumed |
 | WIFI     | broken     | TI wl1251 deferred (compat backport or HTC tiwlan); per-device NVS, extract-only |
 | AUDIO    | unverified | |
@@ -21,17 +24,38 @@ Provenance: `full-lenny-on-dream` (2.6.29-donut trout tree,
 
 ## Notes
 
-- Backlight patches (`drv/display/trout-panel/`) are always applied:
-  backlight changes are a primary boot-alive signal, do not remove.
+- Backlight patches (`drv/display/trout-panel/`) applied to source
+  builds only; the vendored GALOULA kernel predates them — if the
+  backlight boot-alive signal regresses, revisit against 2.6.32.
 - fbcon runs portrait-only. Rotation stays off until a working boot
   exists to debug it against. The `fbcon=rotate` cmdline parameter is
   deliberately absent (without `ROTATION` it would be ignored anyway).
 - Boot header contract: kernel `0x10008000`, ramdisk `0x11000000`,
-  tags `0x10000100`, pagesize 2048, image ≤ 0x280000.
-- Stock GPU carveouts kept (PMEM GPU1 8 MB + GPU0 7 MB) — no RAM hack.
-  GPU nodes: `/dev/hw3d`, `/dev/pmem_gpu0`, `/dev/pmem_gpu1`, IRQ 20.
+  tags `0x10000100`, pagesize 2048, image ≤ 8 MB (raised from the lenny
+  0x280000 boot-partition size for the 1.9 MB GALOULA zImage; still far
+  below the ramdisk address).
+- Memory map is GALOULA's (prebuilt): the old 2.6.29 policy (stock
+  PMEM GPU1 8 MB + GPU0 7 MB carveouts, no RAM hack, `/dev/hw3d` +
+  `/dev/pmem_gpu0/1`, IRQ 20) applied to source builds only — re-verify
+  GPU nodes against a booted 2.6.32 before trusting them.
 - Networking: `g_ether` on usb0 (`192.168.0.202/24`), SSH with legacy
   `+ssh-rsa` / `diffie-hellman-group14-sha1` flags.
 - Backlight: `/sys/class/leds/lcd-backlight/brightness` (0–255).
-- `arch: armv6` is a documented exception to the ARM7TDMI/ARM9 scope
-  (see `board/SPEC.md`).
+- `arch: armv6` is the ARM11 highest tier (see `board/SPEC.md`),
+  shared with `htc-hd2`. First ARM11 board in the tree.
+
+## Xorg (msm DDX)
+
+The fluxbox variant ships the full Xorg server + `xf86-video-msm`
+(ARM11 no-neon build, DDX for the MSM framebuffer) +
+`xf86-input-evdev` (all input via `10-evdev.conf` catchalls).
+`Xfbdev` stays the default `X`; to run the msm path:
+
+```sh
+Xorg :0 -config /etc/X11/xorg.conf
+```
+
+(`xorg.conf` selects `Driver "msm"`; depth/mode come from the fb
+probe.) If the screen misbehaves, compare against `Xfbdev` and check
+`dmesg` for MSMFB ioctl errors — the DDX headers are quic-era while
+the kernel is GALOULA 2.6.32 (see the recipe `files/PROVENANCE`).

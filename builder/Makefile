@@ -3,7 +3,7 @@
 # device.yml stays authoritative for hardware; Kconfig selects the build.
 #
 # Usage (from repo root or builder/):
-#   make -C builder defconfig BOARD=openmoko-neo
+#   make -C builder defconfig BOARD=qemu-arm
 #   make -C builder menuconfig [KERNEL_SRC=/path/to/kernel]
 #   make -C builder rootfs image
 #
@@ -52,7 +52,7 @@ help:
 
 check-board:
 	@if [ -z "$(BOARD)" ] && ! grep -q '^CONFIG_BL_BOARD=' $(KCONFIG_CONFIG) 2>/dev/null; then \
-		echo "BOARD= is required (no .config yet). Try: make defconfig BOARD=openmoko-neo" >&2; exit 1; fi
+		echo "BOARD= is required (no .config yet). Try: make defconfig BOARD=qemu-arm" >&2; exit 1; fi
 	@if [ -n "$(BOARD)" ] && [ ! -f "$(TOP)/board/$(BOARD)/device.yml" ]; then \
 		echo "board/$(BOARD)/device.yml not found" >&2; exit 1; fi
 

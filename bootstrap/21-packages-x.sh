@@ -86,6 +86,8 @@ genlib libfontenc libfontenc 1.1.8 https://www.x.org/releases/individual/lib/lib
 genlib libxfont2 libxfont2 2.0.8 https://www.x.org/releases/individual/lib/libXfont2-2.0.8.tar.gz a53d621b6ceb1dcbd05a0b9bd7f13c34efa40401cd5c05af904035c567a30f18 "X font handling library for the server" "fontsproto, libfontenc, freetype, xtrans" ""
 genlib libxkbfile libxkbfile 1.1.0 https://www.x.org/releases/individual/lib/libxkbfile-1.1.0.tar.bz2 758dbdaa20add2db4902df0b1b7c936564b7376c02a0acd1f2a331bd334b38c7 "XKB file handling for xkbcomp/server" "kbproto, libx11" ""
 genlib libxfixes libxfixes 5.0.3 https://www.x.org/releases/individual/lib/libXfixes-5.0.3.tar.bz2 de1cd33aff226e08cefd0e6759341c2c8e8c9faf8ce9ac6ec38d43e287b22ad6 "Xfixes extension library (matches fixesproto 5.0)" "fixesproto, libx11" ""
+genlib libpciaccess libpciaccess 0.16 https://www.x.org/releases/individual/lib/libpciaccess-0.16.tar.bz2 214c9d0d884fdd7375ec8da8dcb91a8d3169f263294c9a90c575bf1938b9f489 "PCI access routines for the Xorg server" "" "--without-zlib"
+genlib libxtst libxtst 1.2.3 https://www.x.org/releases/individual/lib/libXtst-1.2.3.tar.bz2 4655498a1b8e844e3d6f21f3b2c4e2b571effb5fd83199d428a6ba7ea4bf5204 "XTest extension library (for libfakekey)" "libx11, libxext, xextproto, inputproto, recordproto" "--disable-malloc0returnsnull"
 genlib libxshmfence libxshmfence 1.3 https://www.x.org/releases/individual/lib/libxshmfence-1.3.tar.bz2 b884300d26a14961a076fbebc762a39831cb75f92bed5ccf9836345b459220c7 "Shared-memory fences for X sync" "xproto" ""
 genlib libmd libmd 1.1.0 https://libbsd.freedesktop.org/releases/libmd-1.1.0.tar.xz 1bd6aa42275313af3141c7cf2e5b964e8b1fd488025caf2f971f43b00776b332 "BSD message digest functions incl. SHA1 (xserver backend)" "" ""
 genlib libxinerama libxinerama 1.1.4 https://www.x.org/releases/individual/lib/libXinerama-1.1.4.tar.bz2 0008dbd7ecf717e1e507eed1856ab0d9cf946d03201b85d5dcf61489bb02d720 "Xinerama extension library" "xineramaproto, libx11, libxext" ""
@@ -126,7 +128,8 @@ fixes = {
  'libxext':   ['-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
  'libxrender':['-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
  'libxkbfile':['-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
- 'libxfixes': ['-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
+  'libxfixes': ['-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
+  'libxtst':  ['-lXext', '-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
  'libxinerama':['-lXext', '-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
  'libxrandr': ['-lXext', '-lXrender', '-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
  'libxcursor':['-lXfixes', '-lXrender', '-lX11', '-lxcb', '-lXau', '-lXdmcp', '-lpthread'],
@@ -139,6 +142,9 @@ fixes = {
 for pkg, libs in fixes.items():
     p = f'{P}/{pkg}/PKG.yml'
     s = open(p).read()
+    if 'flatten transitive deps into Libs' in s:
+        print('already flattened', pkg)
+        continue
     add = ' '.join(libs)
     old = '  make install DESTDIR="$PKGDIR"'
     new = ('  make install DESTDIR="$PKGDIR"\n'
@@ -219,23 +225,27 @@ mkdir -p "$P/xserver"
 cat > "$P/xserver/PKG.yml" <<'EOF'
 name: xserver
 version: 1.19.6
-release: 3
-desc: KDrive Xfbdev server only (no Xorg/Xvfb, no GL/DRI, no systemd)
+release: 4
+desc: Xorg server + KDrive Xfbdev (no Xvfb, no GL/DRI, no systemd; ships Xorg SDK for DDX drivers)
 license: MIT
 arch: [armv4t, armv5te, armv6]
 source: https://www.x.org/releases/individual/xserver/xorg-server-1.19.6.tar.bz2
 sha256: a732502f1db000cf36a376cd0c010ffdbf32ecdd7f1fa08ba7f5bdf9601cc197
-depends: [util-macros, xproto, randrproto, renderproto, xextproto, inputproto, kbproto, fontsproto, fixesproto, damageproto, xcmiscproto, bigreqsproto, compositeproto, recordproto, scrnsaverproto, resourceproto, xineramaproto, xf86vidmodeproto, xtrans, pixman, libxfont2, libxau, libxshmfence, libmd, libxkbfile]
+depends: [util-macros, xproto, randrproto, renderproto, xextproto, inputproto, kbproto, fontsproto, fixesproto, damageproto, xcmiscproto, bigreqsproto, compositeproto, recordproto, scrnsaverproto, resourceproto, xineramaproto, xf86vidmodeproto, xtrans, pixman, libxfont2, libxau, libxshmfence, libmd, libxkbfile, libpciaccess]
 makedepends: []
 build: |
-  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-xorg --disable-xvfb --disable-xnest --disable-xephyr --disable-xwayland --disable-dmx --disable-glx --disable-dri --disable-dri2 --disable-dri3 --disable-glamor --disable-systemd-logind --disable-libunwind --disable-xv --disable-xvmc --disable-present --without-systemd-daemon --enable-kdrive --enable-xfbdev --enable-kdrive-evdev --disable-config-udev --disable-config-hal --disable-config-wscons --disable-docs --disable-devel-docs --with-default-font-path=/usr/share/fonts/misc:unscaled,/usr/share/fonts/cursor:unscaled --with-xkb-path=/usr/share/X11/xkb --with-xkb-bin-directory=/usr/bin CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  # Xorg server enabled (was Xfbdev-only) so DDX drivers (xf86-video-msm)
+  # have a server to load into; the SDK (xorg-server.pc + sdk headers)
+  # it installs is what DDX recipes build against. Xfbdev stays the
+  # default `X` (see below); Xorg runs explicitly with an xorg.conf.
+  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --localstatedir=/var --enable-xorg --disable-xvfb --disable-xnest --disable-xephyr --disable-xwayland --disable-dmx --disable-glx --disable-dri --disable-dri2 --disable-dri3 --disable-glamor --disable-systemd-logind --disable-libunwind --disable-xv --disable-xvmc --disable-present --without-systemd-daemon --enable-kdrive --enable-xfbdev --enable-kdrive-evdev --disable-config-udev --disable-config-hal --disable-config-wscons --disable-docs --disable-devel-docs --with-default-font-path=/usr/share/fonts/misc:unscaled,/usr/share/fonts/cursor:unscaled --with-xkb-path=/usr/share/X11/xkb --with-xkb-bin-directory=/usr/bin CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 package: |
   make install DESTDIR="$PKGDIR"
   rm -rf "$PKGDIR/usr/share/doc" "$PKGDIR/usr/share/man"
   # xinit execs a server named "X": point it at KDrive Xfbdev.
   ln -sf Xfbdev "$PKGDIR/usr/bin/X"
-size_budget_kb: 8192
+size_budget_kb: 12288
 EOF
 # musl has no __uid_t/__gid_t (glibc internals): standard uid_t/gid_t.
 mkdir -p "$P/xserver/patches"
@@ -264,7 +274,104 @@ uid_t/gid_t. sys/types.h included explicitly (only sys/stat.h was).
      if (stat(file, &st) < 0)
 EOF
 
-# --- xinit, xkbcomp ---
+# --- input stack for Xorg: eudev (libudev only) + libevdev + mtdev,
+# --- then xf86-input-evdev. All static libs; only the evdev driver .so
+# --- ships to the device.
+mkdir -p "$P/eudev" "$P/libevdev" "$P/mtdev" "$P/xf86-input-evdev"
+cat > "$P/eudev/PKG.yml" <<'EOF'
+name: eudev
+version: 3.2.14
+release: 1
+desc: libudev only, no daemon (for xf86-input-evdev)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: https://github.com/eudev-project/eudev/releases/download/v3.2.14/eudev-3.2.14.tar.gz
+sha256: 8da4319102f24abbf7fff5ce9c416af848df163b29590e666d334cc1927f006f
+depends: []
+makedepends: []
+build: |
+  # Standalone libudev without systemd: daemon, helpers, blkid, selinux
+  # and kmod support all off; only src/libudev gets built.
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-programs --disable-blkid --disable-selinux --disable-manpages --disable-kmod --disable-mtd_probe CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) -C src/libudev
+package: |
+  make -C src/libudev install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+size_budget_kb: 1024
+EOF
+cat > "$P/libevdev/PKG.yml" <<'EOF'
+name: libevdev
+version: 1.13.1
+release: 1
+desc: evdev event library (static, for xf86-input-evdev)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.freedesktop.org/software/libevdev/libevdev-1.13.1.tar.xz
+sha256: 06a77bf2ac5c993305882bc1641017f5bec1592d6d1b64787bad492ab34f2f36
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/bin" "$PKGDIR/usr/share/man"
+size_budget_kb: 1024
+EOF
+cat > "$P/mtdev/PKG.yml" <<'EOF'
+name: mtdev
+version: 1.1.6
+release: 1
+desc: Multitouch protocol library (static, for xf86-input-evdev)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: http://bitmath.org/code/mtdev/mtdev-1.1.6.tar.bz2
+sha256: 15d7b28da8ac71d8bc8c9287c2045fd174267bc740bec10cfda332dc1204e0e0
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man"
+size_budget_kb: 1024
+EOF
+cat > "$P/xf86-input-evdev/PKG.yml" <<'EOF'
+name: xf86-input-evdev
+version: 2.10.6
+release: 1
+desc: evdev X input driver (touchscreen/keyboard/trackball via InputClass)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/driver/xf86-input-evdev-2.10.6.tar.bz2
+sha256: 8726073e81861bc7b2321e76272cbdbd33c7e1a121535a9827977265b9033ec0
+depends: [xserver, eudev, libevdev, mtdev, libx11, inputproto]
+makedepends: []
+build: |
+  # Xorg driver module: shared .so (the server dlopens it) — no
+  # --disable-shared here. 10-evdev.conf installs itself to
+  # /etc/X11/xorg.conf.d via --sysconfdir.
+  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  rm -rf "$PKGDIR/usr/share/man"
+size_budget_kb: 1024
+EOF
+echo "input stack ok"
+
+# --- xf86-video-msm 1.1.0+git20100122 (MSM framebuffer DDX, ARM11 build) ---
+# CodeAurora xwin driver: the MSMFB/KGSL ioctl logic Xfbdev lacks.
+# Needs, all handled here: Xorg SDK (xserver dep), vendored MSM kernel
+# headers (files/: no trout source tree exists), no-neon (ARM11 has no
+# NEON — OE no_neon precedent), DRI/DRI2 off (no libdrm on device),
+# autoreconf (no pre-generated configure upstream).
+mkdir -p "$P/xf86-video-msm/files/linux" "$P/xf86-video-msm/files/drm" "$P/xf86-video-msm/patches"
+cp /tmp/opencode/msm/debian/debian/include/linux/msm_mdp.h "$P/xf86-video-msm/files/linux/msm_mdp.h"
+cp /tmp/opencode/msm/debian/debian/include/drm/kgsl_drm.h "$P/xf86-video-msm/files/drm/kgsl_drm.h"
 mkdir -p "$P/xinit" "$P/xkbcomp"
 cat > "$P/xinit/PKG.yml" <<'EOF'
 name: xinit

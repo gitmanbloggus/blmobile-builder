@@ -370,6 +370,203 @@ size_budget_kb: 4096
 EOF
 echo "WMs ok"
 
+# --- libfakekey 0.1 + matchbox-keyboard 0.1+svn20080916 (touchscreen input) ---
+# matchbox-keyboard hard-requires libfakekey (XTest key injection) and Xft;
+# its tarball ships no pre-generated configure, so the recipe runs
+# autoreconf on the host (autoconf/automake/libtool required).
+mkdir -p "$P/libfakekey" "$P/matchbox-keyboard"
+cat > "$P/libfakekey/PKG.yml" <<'EOF'
+name: libfakekey
+version: 0.1
+release: 1
+desc: XTest-based fake key events for matchbox-keyboard (static)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: https://archive.debian.org/debian/pool/main/libf/libfakekey/libfakekey_0.1.orig.tar.gz
+sha256: 33f55905d6680aa4fba7c5c5809ae16a4220d827ddb655d7afb08c623dbdba82
+depends: [libxtst, libx11, libxext]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/doc"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lXtst -lXext -lX11 -lxcb -lXau -lXdmcp -lpthread|' $(find "$PKGDIR" -name "*.pc")
+size_budget_kb: 1024
+EOF
+cat > "$P/matchbox-keyboard/PKG.yml" <<'EOF'
+name: matchbox-keyboard
+version: 0.1+svn20080916
+release: 1
+desc: On-screen touchscreen keyboard for matchbox/X (static)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: https://archive.debian.org/debian/pool/main/m/matchbox-keyboard/matchbox-keyboard_0.1+svn20080916.orig.tar.gz
+sha256: 76d92da85303cebce374e94f44732c114dea2a6b39a03cc91c615ef0e8196737
+depends: [libfakekey, libxft, expat, libx11]
+makedepends: []
+build: |
+  # No pre-generated configure in the tarball: needs host
+  # autoconf/automake/libtool (same host assumed by build.sh already).
+  autoreconf -fi
+  export LIBS="-lxcb -lXau -lXdmcp -lpthread"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  rm -rf "$PKGDIR/usr/share/man"
+size_budget_kb: 2048
+EOF
+echo "touchscreen keyboard ok"
+
+# --- compat toolkit: GTK+ 1.2 / GTK+ 2 / SDL 1.2 (old but alive) ---
+# Last autotools releases throughout (atk 2.28.1, gdk-pixbuf 2.36.12):
+# new software can be patched against these, and old applications build
+# and run without extra work. Static world throughout.
+mkdir -p "$P/glib12" "$P/gtk1" "$P/atk" "$P/gdk-pixbuf" "$P/gtk2" "$P/sdl"
+cat > "$P/glib12/PKG.yml" <<'EOF'
+name: glib12
+version: 1.2.10
+release: 1
+desc: GLib 1.2 for GTK+ 1.2 (static; ships glib-config)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/glib/1.2/glib-1.2.10.tar.gz
+sha256: 6e1ce7eedae713b11db82f11434d455d8a1379f783a79812cd2e05fc024a8d9f
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lpthread -lm|' $(find "$PKGDIR" -name "glib.pc")
+size_budget_kb: 2048
+EOF
+cat > "$P/gtk1/PKG.yml" <<'EOF'
+name: gtk1
+version: 1.2.10
+release: 1
+desc: GTK+ 1.2 legacy toolkit (static; for old apps and patching new ones)
+license: LGPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/gtk+/1.2/gtk+-1.2.10.tar.gz
+sha256: 3fb843ea671c89b909fd145fa09fd2276af3312e58cbab29ed1c93b462108c34
+depends: [glib12, libx11, libxext]
+makedepends: []
+build: |
+  # gtk 1.2 probes glib via the glib-config script, not pkg-config:
+  # overlay bin dir must be on PATH (glib12 stages it there).
+  export PATH="$OVERLAY/usr/bin:$PATH"
+  export LIBS="-lxcb -lXau -lXdmcp -lpthread"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-nls --with-x --x-includes="$OVERLAY/usr/include" --x-libraries="$OVERLAY/usr/lib" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man" "$PKGDIR/usr/bin"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lglib -lX11 -lXext -lxcb -lXau -lXdmcp -lpthread -lm|' $(find "$PKGDIR" -name "gtk+.pc")
+size_budget_kb: 8192
+EOF
+cat > "$P/atk/PKG.yml" <<'EOF'
+name: atk
+version: 2.28.1
+release: 1
+desc: Accessibility toolkit for GTK+ 2 (static; last autotools release)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/atk/2.28/atk-2.28.1.tar.xz
+sha256: cd3a1ea6ecc268a2497f0cd018e970860de24a6d42086919d6bf6c8e8d53f4fc
+depends: [glib]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-gtk-doc CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man" "$PKGDIR/usr/share/gtk-doc"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lgobject-2.0 -lgmodule-2.0 -lglib-2.0 -lffi -lpcre -lpthread|' $(find "$PKGDIR" -name "atk.pc")
+size_budget_kb: 2048
+EOF
+cat > "$P/gdk-pixbuf/PKG.yml" <<'EOF'
+name: gdk-pixbuf
+version: 2.36.12
+release: 1
+desc: Image loaders for GTK+ 2 (static, png+jpeg built in, no modules)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/gdk-pixbuf/2.36/gdk-pixbuf-2.36.12.tar.xz
+sha256: fff85cf48223ab60e3c3c8318e2087131b590fd6f1737e42cb3759a3b427a334
+depends: [glib, libpng, libjpeg]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-gtk-doc --disable-man --disable-introspection --disable-modules --without-libtiff --with-included-loaders=png,jpeg --with-x11 CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/bin" "$PKGDIR/usr/share/man" "$PKGDIR/usr/share/gtk-doc"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lgobject-2.0 -lgmodule-2.0 -lglib-2.0 -lffi -lpcre -lpthread -lpng16 -lz -ljpeg|' $(find "$PKGDIR" -name "gdk-pixbuf-2.0.pc")
+size_budget_kb: 4096
+EOF
+cat > "$P/gtk2/PKG.yml" <<'EOF'
+name: gtk2
+version: 2.24.33
+release: 1
+desc: GTK+ 2 legacy toolkit (static; for old apps and patching new ones)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/gtk+/2.24/gtk+-2.24.33.tar.xz
+sha256: ac2ac757f5942d318a311a54b0c80b5ef295f299c2a73c632f6bfb1ff49cc6da
+depends: [glib, atk, pango, cairo, gdk-pixbuf, libx11, libxext, libxrender, libxinerama, libxrandr, libxcursor]
+makedepends: []
+build: |
+  # Cross-install-safe by design: icon cache ships prebuilt and its
+  # rebuild rule is commented out unless maintainer mode; the immodules
+  # cache hook is skipped when CROSS_COMPILING. XInput off (no libxi
+  # recipe yet) — touchscreens arrive as core pointer events anyway.
+  CXX="${CC%gcc}g++"
+  export LIBS="-lxcb -lXau -lXdmcp -lpthread"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-gtk-doc --disable-man --disable-cups --disable-papi --with-xinput=no --with-x --x-includes="$OVERLAY/usr/include" --x-libraries="$OVERLAY/usr/lib" CC="$CC" CXX="$CXX" CXXFLAGS="$CFLAGS" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/bin" "$PKGDIR/usr/share/man" "$PKGDIR/usr/share/gtk-doc" "$PKGDIR/usr/share/themes/Default"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -latk-1.0 -lgdk_pixbuf-2.0 -lpng16 -ljpeg -lz -lpangoxft-1.0 -lpangoft2-1.0 -lpango-1.0 -lgobject-2.0 -lgmodule-2.0 -lglib-2.0 -lffi -lpcre -lpthread -lcairo -lpixman-1 -lfontconfig -lexpat -lfreetype -luuid -lX11 -lXext -lXrender -lXinerama -lXrandr -lXcursor -lXfixes -lxcb -lXau -lXdmcp|' $(find "$PKGDIR" -name "gtk+-2.0.pc")
+size_budget_kb: 16384
+EOF
+cat > "$P/sdl/PKG.yml" <<'EOF'
+name: sdl
+version: 1.2.15
+release: 1
+desc: SDL 1.2 multimedia layer (static, X11 video, dummy audio)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://www.libsdl.org/release/SDL-1.2.15.tar.gz
+sha256: d6d316a793e5e348155f0dd93b979798933fb98aa1edebcc108829d6474aad00
+depends: [libx11, libxext]
+makedepends: []
+build: |
+  # Audio backends off (no ALSA/OSS/ESD/Pulse on device yet — dummy
+  # audio); X11 video on, DGA off. Everything else autodetects against
+  # the hermetic overlay, so the result is deterministic.
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-oss --disable-alsa --disable-esd --disable-pulseaudio --disable-arts --disable-nas --disable-x11-shared --disable-dga --x-includes="$OVERLAY/usr/include" --x-libraries="$OVERLAY/usr/lib" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lX11 -lXext -lxcb -lXau -lXdmcp -lpthread -lm -ldl|' $(find "$PKGDIR" -name "sdl.pc")
+size_budget_kb: 8192
+EOF
+echo "compat toolkit ok"
+
 # --- libmatchbox png15 patch (whitespace-exact: generated, then verified) ---
 mkdir -p "$P/libmatchbox/patches"
 python3 - "$P/libmatchbox/patches/0001-png15-jmpbuf.patch" <<'EOF'

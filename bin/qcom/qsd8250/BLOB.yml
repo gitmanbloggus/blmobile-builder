@@ -1,0 +1,7 @@
+name: qcom-qsd8250-fw
+files: [amss.mbn, adsp.mbn]
+origin: stock HTC HD2 radio (leo; version pinned at extraction)
+sha256: { amss.mbn: TBD-extract-from-device, adsp.mbn: TBD-extract-from-device }
+license: proprietary-redist-extract-only
+boards: [htc-hd2]
+note: BCM4329 WiFi firmware/calibration deferred — per-device NVS, extract-only at bring-up. Adreno 200 GPU firmware (if needed) likewise extract-only.

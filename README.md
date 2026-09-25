@@ -1,7 +1,9 @@
 # Balloon Linux Mobile (blmobile)
 
-postmarketOS-like distro for legacy ARM devices (ARM7TDMI/ARM9,
-32 MB RAM minimum). HTC Dream (ARMv6/ARM11) is a documented exception.
+postmarketOS-like distro for legacy ARM devices (ARM7TDMI/ARM9/ARM11,
+32 MB RAM minimum). ARM11 (`armv6`) is the highest/preferred tier
+(`htc-dream`, `htc-hd2`); ARM7/ARM9 builds can hit issues with software
+that assumes ARMv6+.
 
 ## Layout
 
@@ -25,31 +27,28 @@ sh bootstrap/rebuild-all.sh --full # + clone kernel, build toolchain (slow)
 
 ```sh
 eval "$(toolchain/env.sh --arch armv6 --board htc-dream)"
-sh toolchain/fetch.sh --ref trout-2.6.29-donut
-sh toolchain/build-kernel.sh --board htc-dream
+sh toolchain/fetch.sh --ref trout-2.6.32-galoula   # prebuilt: verifies vendored files, nothing to clone
+sh toolchain/build-kernel.sh --board htc-dream     # stages vendored zImage + modules (no compilation)
 packages/build.sh --arch armv6 vital
 make defconfig BOARD=htc-dream && make rootfs image
 fastboot boot out/htc-dream/boot.img   # RAM-boot only, never flash (S-ON)
 ```
 
+## No hardware? Use qemu-arm
+
+```sh
+buildctl build qemu-arm   # defconfig + rootfs + image (versatilepb, ARM926EJ-S)
+buildctl boot qemu-arm    # qemu-system-arm, serial console on stdio
+```
+
+`qemu-arm` is also the port template: copy `board/qemu-arm/` to start
+a new device port (see `board/SPEC.md`).
+
 ## Rules
 
 - Downstream kernels, SHA-pinned; soft-float EABI; `-Os`; BusyBox+musl
-  (armv6 Dream uses static busybox via the arm32l fallback repo for now).
-- No glibc/systemd/Python in base. Kconfig never overrides device.yml.
+  (armv6 boards use static busybox via the arm32l fallback repo for now).
+- No glibc/systemd/Python in base (armv6 userland itself is period
+  armel/glibc — see `toolchain/toolchains.yml`). Kconfig never overrides device.yml.
 - fbcon stays ON (portrait, no rotation): backlight + on-screen logs
   are the boot-alive witnesses.
-
-## buildctl
-
-One frontend instead of bare make (variant always travels with the spec):
-
-```sh
-buildctl boards
-buildctl build htc-dream/fluxbox          # defconfig + rootfs + image
-buildctl build htc-dream kernel packages  # named steps (all = everything)
-buildctl install htc-dream/fluxbox /mnt/p3
-buildctl boot htc-dream/fluxbox           # fastboot boot (RAM only, never flash)
-buildctl ssh htc-dream
-buildctl serve 8000                       # host repo for on-device bpm over usb0
-```

@@ -51,17 +51,46 @@ toolchains:
 
 ```yaml
 kernels:
-  - id: s3c24xx-2.6.32
-    repo: https://github.com/.../s3c24xx-2.6.32.git
-    tag_or_sha: abc1234
-    headers_pkg: linux-headers-2.6.32-s3c24xx
+  - id: versatile-2.6.32
+    repo: https://github.com/torvalds/linux
+    branch: v2.6.32.27
+    tag_or_sha: v2.6.32.27
+    headers_pkg: linux-headers-2.6.32-versatile
+  - id: trout-2.6.32-galoula   # prebuilt variant: no source tree
+    kind: prebuilt
+    image: bin/qcom/msm7201a/htc-dream/zImage
+    image_sha256: <hex>
+    modules: bin/qcom/msm7201a/htc-dream/Modules-2.6.32_GALOULA-001.tar.bz2
+    modules_sha256: <hex>
+    origin: <where the binaries came from>
+    headers_pkg: none (prebuilt image; no headers to install)
 ```
+
+Source entries (`repo`/`branch`/`tag_or_sha`, optional `base_defconfig`/
+`fragment`) are cloned by `fetch.sh` and compiled by `build-kernel.sh`
+(with `drv/` patches). Prebuilt entries (`kind: prebuilt`) skip all of
+that: `build-kernel.sh` SHA-verifies the vendored files, stages
+`out/<board>/zImage` + `out/<board>/modinst`, and records
+`out/<board>/kernel.provenance`. Either way the SHA pin is mandatory —
+never an unpinned URL or `latest`.
+
+## CPU tiers
+
+Low to high: `armv4t` (ARM7TDMI) < `armv5te` (ARM9) < `armv6`
+(ARM11, highest/preferred). `armv6` userland runs on ARM11 boards
+(`htc-dream`, `htc-hd2`) and is the tier to target for new ports.
+
+ARM7/ARM9 caveat: certain software assumes ARMv6+ (media extensions,
+unaligned access, stronger atomics) and can fail on `armv4t`/`armv5te`
+builds (illegal instruction, missing-feature fallbacks, or disabled
+packages). When a recipe only passes on ARM11, gate it `arch: [armv6]`
+with a comment and keep the ARM7/9 failure noted in the recipe.
 
 ## Rules
 
-1. Downstream kernels only, pinned by SHA — never `master`/`latest`. Expect 2.4/2.6-era trees for ARM7TDMI/ARM9.
-2. GCC 4.9-era + musl/EABI for ARMv4T (ARM7TDMI) / ARMv5TE (ARM9) compat. Newer GCC breaks 2.4/2.6 builds and drops ARMv4T tuning. Document exceptions per-SoC.
-3. Soft-float EABI (`musleabi`) only — ARM7TDMI/ARM9 have no VFP/NEON. ARM instruction set (`-marm`); Thumb-1 interwork allowed on ARMv4T, Thumb-2 forbidden. Kernels must enable `CONFIG_AEABI` (+ `CONFIG_OABI_COMPAT` where the downstream tree needs it).
+1. Downstream kernels only, pinned by SHA — never `master`/`latest`. Expect 2.4/2.6-era trees for ARM7TDMI/ARM9; ARM11 boards use 2.6.29–2.6.32-era MSM trees.
+2. GCC 4.9-era + musl/EABI for ARMv4T (ARM7TDMI) / ARMv5TE (ARM9) compat. Newer GCC breaks 2.4/2.6 builds and drops ARMv4T tuning. ARM11/armv6 userland uses period armel (gcc 4.4); trout kernels additionally need the AOSP arm-eabi-4.3.1 prebuilt. Document exceptions per-SoC.
+3. Soft-float EABI only — none of the supported cores have VFP/NEON in this tree's configs. ARM instruction set (`-marm`); Thumb-1 interwork allowed on ARMv4T, Thumb-2 forbidden. Kernels must enable `CONFIG_AEABI` (+ `CONFIG_OABI_COMPAT` where the downstream tree needs it).
 4. 32 MB RAM rule: always `-Os`, no `-O2/-O3`, `--gc-sections`, no debug info in shipped artifacts.
 5. Kernel headers are generated once per `kernel-refs.yml` entry and consumed by `packages/` builds.
 6. Host requirement: x86_64 Linux only. No native on-device compilation.
@@ -80,6 +109,7 @@ cat > "$root/toolchain/env.sh" <<'EOF'
 #!/bin/sh
 # toolchain/env.sh — resolve Pins to exports. POSIX sh.
 # Usage: eval "$(toolchain/env.sh --arch <armv4t|armv5te|armv6> [--board <codename>])"
+# Tiers: armv4t (ARM7TDMI) < armv5te (ARM9) < armv6 (ARM11, highest/preferred).
 # Sets: ARCH CROSS_COMPILE KERNEL_CROSS CC STRIP CFLAGS SYSROOT TOOLCHAIN
 #       KERNEL_SRC KERNEL_REF REPO_ARCH BPM_ARCH
 # Exits non-zero on unknown arch. Missing toolchain dirs warn (build fails later, not here).
@@ -120,7 +150,9 @@ cross="$prefix/bin/$target-"
 sysroot="$prefix/$target"
 [ -d "$prefix" ] || echo "env.sh: WARNING: $prefix missing (run toolchain/fetch.sh)" >&2
 
-# kernel cross: trout/armv6 kernels need period arm-eabi-4.3.1
+# kernel cross: trout (2.6.29) kernels need period arm-eabi-4.3.1.
+# leo (2.6.32) builds with the armv6 userland cross (gcc 4.4), so it
+# intentionally keeps the default kcross below.
 kcross="$cross"
 kref_id=""
 if [ -n "$board" ] && [ -f "$root/board/$board/device.yml" ]; then
@@ -203,14 +235,19 @@ fetch_kernel() {
 
 if [ "$do_kernels" -eq 1 ]; then
 	awk -v only="$only_ref" '
-		/^  - id: / { id=$3 }
+		function emit() { if (id != "" && (only == "" || only == id)) print id "|" repo "|" (has_b ? branch : "") "|" (has_s ? sha : "") }
+		/^  - id: / { emit(); id=$3; repo=""; branch=""; sha=""; has_b=0; has_s=0 }
 		/^    repo: / { repo=$2 }
 		/^    branch: / { branch=$2; has_b=1 }
 		/^    tag_or_sha: / { sha=$2; has_s=1 }
-		/^$/ { if (id != "" && (only == "" || only == id)) print id "|" repo "|" (has_b ? branch : "") "|" (has_s ? sha : ""); id=""; repo=""; branch=""; sha=""; has_b=0; has_s=0 }
-		END { if (id != "" && (only == "" || only == id)) print id "|" repo "|" (has_b ? branch : "") "|" (has_s ? sha : "") }
+		/^$/ { emit(); id=""; repo=""; branch=""; sha=""; has_b=0; has_s=0 }
+		END { emit() }
 	' "$kref" | while IFS='|' read -r id repo branch sha; do
 		[ -n "$id" ] || continue
+		if [ -z "$repo" ]; then
+			echo "-- $id is prebuilt (vendored, nothing to fetch)"
+			continue
+		fi
 		fetch_kernel "$id" "$repo" "$branch" "$sha"
 	done
 fi
@@ -306,8 +343,45 @@ dev="$root/board/$board/device.yml"
 kref="$(sed -n 's/^  ref: //p' "$dev" | head -n1)"
 defc="$(sed -n 's/^  defconfig: //p' "$dev" | head -n1)"
 frag="$(sed -n 's/^  fragment: //p' "$dev" | head -n1)"
-[ -n "$kref" ] && [ -n "$defc" ] || { echo "build-kernel.sh: kernel ref/defconfig missing in $dev" >&2; exit 1; }
+[ -n "$kref" ] || { echo "build-kernel.sh: kernel ref missing in $dev" >&2; exit 1; }
 [ -n "$out" ] || out="$root/out/$board"
+
+# ref entry accessor (flat keys inside the kref paragraph of kernel-refs.yml)
+refget() { # <key> -> value
+	awk -v id="$kref" -v k="$1" '
+		/^  - id: / { cur=$3 }
+		cur == id && index($0, "    " k ": ") == 1 { print substr($0, length(k) + 7); exit }
+	' "$root/toolchain/kernel-refs.yml"
+}
+
+# Prebuilt kernel images (kind: prebuilt): no source tree, no
+# compilation, no drv patches. SHA-verify the vendored files, stage
+# zImage + modinst, record provenance, done.
+if [ "$(refget kind)" = "prebuilt" ]; then
+	img="$(refget image)"; isha="$(refget image_sha256)"
+	mod="$(refget modules)"; msha="$(refget modules_sha256)"
+	[ -n "$img" ] && [ -n "$isha" ] && [ -n "$mod" ] && [ -n "$msha" ] \
+		|| { echo "build-kernel.sh: $kref prebuilt entry needs image(_sha256) + modules(_sha256)" >&2; exit 1; }
+	[ -f "$root/$img" ] || { echo "build-kernel.sh: $img not found" >&2; exit 1; }
+	[ -f "$root/$mod" ] || { echo "build-kernel.sh: $mod not found" >&2; exit 1; }
+	got="$(sha256sum "$root/$img" | awk '{print $1}')"
+	[ "$got" = "$isha" ] || { echo "build-kernel.sh: SHA256 MISMATCH $img" >&2; exit 1; }
+	got="$(sha256sum "$root/$mod" | awk '{print $1}')"
+	[ "$got" = "$msha" ] || { echo "build-kernel.sh: SHA256 MISMATCH $mod" >&2; exit 1; }
+	echo "== kernel: board=$board ref=$kref (prebuilt) =="
+	mkdir -p "$out"
+	cp "$root/$img" "$out/zImage"
+	rm -rf "$out/modinst"; mkdir -p "$out/modinst"
+	tar -xjf "$root/$mod" -C "$out/modinst"
+	# prune builder-machine symlinks (dangling here); keep the payload.
+	rm -f "$out/modinst"/lib/modules/*/source "$out/modinst"/lib/modules/*/build
+	{ echo "ref: $kref"; echo "image: $img $isha"; echo "modules: $mod $msha"; } > "$out/kernel.provenance"
+	echo "zImage -> $out/zImage"
+	echo "modules -> $out/modinst"
+	exit 0
+fi
+
+[ -n "$defc" ] || { echo "build-kernel.sh: kernel defconfig missing in $dev" >&2; exit 1; }
 
 eval "$(sh "$here/env.sh" --arch "$(sed -n 's/^arch: //p' "$dev" | head -n1)" --board "$board")"
 src="${KERNEL_SRC:-$root/toolchain/src/$kref}"

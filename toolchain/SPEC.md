@@ -43,17 +43,46 @@ toolchains:
 
 ```yaml
 kernels:
-  - id: s3c24xx-2.6.32
-    repo: https://github.com/.../s3c24xx-2.6.32.git
-    tag_or_sha: abc1234
-    headers_pkg: linux-headers-2.6.32-s3c24xx
+  - id: versatile-2.6.32
+    repo: https://github.com/torvalds/linux
+    branch: v2.6.32.27
+    tag_or_sha: v2.6.32.27
+    headers_pkg: linux-headers-2.6.32-versatile
+  - id: trout-2.6.32-galoula   # prebuilt variant: no source tree
+    kind: prebuilt
+    image: bin/qcom/msm7201a/htc-dream/zImage
+    image_sha256: <hex>
+    modules: bin/qcom/msm7201a/htc-dream/Modules-2.6.32_GALOULA-001.tar.bz2
+    modules_sha256: <hex>
+    origin: <where the binaries came from>
+    headers_pkg: none (prebuilt image; no headers to install)
 ```
+
+Source entries (`repo`/`branch`/`tag_or_sha`, optional `base_defconfig`/
+`fragment`) are cloned by `fetch.sh` and compiled by `build-kernel.sh`
+(with `drv/` patches). Prebuilt entries (`kind: prebuilt`) skip all of
+that: `build-kernel.sh` SHA-verifies the vendored files, stages
+`out/<board>/zImage` + `out/<board>/modinst`, and records
+`out/<board>/kernel.provenance`. Either way the SHA pin is mandatory —
+never an unpinned URL or `latest`.
+
+## CPU tiers
+
+Low to high: `armv4t` (ARM7TDMI) < `armv5te` (ARM9) < `armv6`
+(ARM11, highest/preferred). `armv6` userland runs on ARM11 boards
+(`htc-dream`, `htc-hd2`) and is the tier to target for new ports.
+
+ARM7/ARM9 caveat: certain software assumes ARMv6+ (media extensions,
+unaligned access, stronger atomics) and can fail on `armv4t`/`armv5te`
+builds (illegal instruction, missing-feature fallbacks, or disabled
+packages). When a recipe only passes on ARM11, gate it `arch: [armv6]`
+with a comment and keep the ARM7/9 failure noted in the recipe.
 
 ## Rules
 
-1. Downstream kernels only, pinned by SHA — never `master`/`latest`. Expect 2.4/2.6-era trees for ARM7TDMI/ARM9.
-2. GCC 4.9-era + musl/EABI for ARMv4T (ARM7TDMI) / ARMv5TE (ARM9) compat. Newer GCC breaks 2.4/2.6 builds and drops ARMv4T tuning. Document exceptions per-SoC.
-3. Soft-float EABI (`musleabi`) only — ARM7TDMI/ARM9 have no VFP/NEON. ARM instruction set (`-marm`); Thumb-1 interwork allowed on ARMv4T, Thumb-2 forbidden. Kernels must enable `CONFIG_AEABI` (+ `CONFIG_OABI_COMPAT` where the downstream tree needs it).
+1. Downstream kernels only, pinned by SHA — never `master`/`latest`. Expect 2.4/2.6-era trees for ARM7TDMI/ARM9; ARM11 boards use 2.6.29–2.6.32-era MSM trees.
+2. GCC 4.9-era + musl/EABI for ARMv4T (ARM7TDMI) / ARMv5TE (ARM9) compat. Newer GCC breaks 2.4/2.6 builds and drops ARMv4T tuning. ARM11/armv6 userland uses period armel (gcc 4.4); trout kernels additionally need the AOSP arm-eabi-4.3.1 prebuilt. Document exceptions per-SoC.
+3. Soft-float EABI only — none of the supported cores have VFP/NEON in this tree's configs. ARM instruction set (`-marm`); Thumb-1 interwork allowed on ARMv4T, Thumb-2 forbidden. Kernels must enable `CONFIG_AEABI` (+ `CONFIG_OABI_COMPAT` where the downstream tree needs it).
 4. 32 MB RAM rule: always `-Os`, no `-O2/-O3`, `--gc-sections`, no debug info in shipped artifacts.
 5. Kernel headers are generated once per `kernel-refs.yml` entry and consumed by `packages/` builds.
 6. Host requirement: x86_64 Linux only. No native on-device compilation.

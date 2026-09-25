@@ -1,0 +1,25 @@
+name: gtk2
+version: 2.24.33
+release: 1
+desc: GTK+ 2 legacy toolkit (static; for old apps and patching new ones)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/gtk+/2.24/gtk+-2.24.33.tar.xz
+sha256: ac2ac757f5942d318a311a54b0c80b5ef295f299c2a73c632f6bfb1ff49cc6da
+depends: [glib, atk, pango, cairo, gdk-pixbuf, libx11, libxext, libxrender, libxinerama, libxrandr, libxcursor]
+makedepends: []
+build: |
+  # Cross-install-safe by design: icon cache ships prebuilt and its
+  # rebuild rule is commented out unless maintainer mode; the immodules
+  # cache hook is skipped when CROSS_COMPILING. XInput off (no libxi
+  # recipe yet) — touchscreens arrive as core pointer events anyway.
+  CXX="${CC%gcc}g++"
+  export LIBS="-lxcb -lXau -lXdmcp -lpthread"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-gtk-doc --disable-man --disable-cups --disable-papi --with-xinput=no --with-x --x-includes="$OVERLAY/usr/include" --x-libraries="$OVERLAY/usr/lib" CC="$CC" CXX="$CXX" CXXFLAGS="$CFLAGS" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/bin" "$PKGDIR/usr/share/man" "$PKGDIR/usr/share/gtk-doc" "$PKGDIR/usr/share/themes/Default"
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -latk-1.0 -lgdk_pixbuf-2.0 -lpng16 -ljpeg -lz -lpangoxft-1.0 -lpangoft2-1.0 -lpango-1.0 -lgobject-2.0 -lgmodule-2.0 -lglib-2.0 -lffi -lpcre -lpthread -lcairo -lpixman-1 -lfontconfig -lexpat -lfreetype -luuid -lX11 -lXext -lXrender -lXinerama -lXrandr -lXcursor -lXfixes -lxcb -lXau -lXdmcp|' $(find "$PKGDIR" -name "gtk+-2.0.pc")
+size_budget_kb: 16384

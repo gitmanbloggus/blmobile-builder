@@ -4,9 +4,7 @@ soc: msm7201a
 arch: armv6
 ram_mb: 192
 kernel:
-  ref: trout-2.6.29-donut
-  defconfig: msm_defconfig
-  fragment: toolchain/configs/msm7201a-trout.config
+  ref: trout-2.6.32-galoula
   cmdline: "console=tty0 no_console_suspend=1 root=/dev/mmcblk0p3 rootdelay=2"
 boot:
   method: fastboot
