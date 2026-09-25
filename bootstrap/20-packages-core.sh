@@ -461,7 +461,7 @@ echo "busybox+musl+libgcc recipes ok"
 cat > "$P/bl-init/PKG.yml" <<'EOF'
 name: bl-init
 version: 0.1.0
-release: 9
+release: 10
 desc: Minimal PID1 + base /etc for Balloon Linux Mobile
 license: MIT
 arch: [any]
@@ -550,6 +550,10 @@ int main(void)
 	 * initramfs both mount ro); hooks and status files need /tmp. */
 	domount("tmpfs", "/tmp", "tmpfs", 0, "mode=1777,nosuid,nodev");
 	mount("/", "/", 0, MS_REMOUNT, 0);
+	/* Loopback is declared in /etc/network/interfaces but nothing runs
+	 * ifup: bring it here so TCP-to-self (X over 127.0.0.1, local IPC)
+	 * works from first boot. */
+	system("ip link set lo up >/dev/null 2>&1; ip addr add 127.0.0.1/8 dev lo >/dev/null 2>&1");
 
 	f = fopen("/etc/hostname", "r");
 	if (f) {

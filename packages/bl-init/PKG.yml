@@ -1,6 +1,6 @@
 name: bl-init
 version: 0.1.0
-release: 9
+release: 10
 desc: Minimal PID1 + base /etc for Balloon Linux Mobile
 license: MIT
 arch: [any]
