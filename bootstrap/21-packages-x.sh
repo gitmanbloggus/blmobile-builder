@@ -370,8 +370,15 @@ echo "input stack ok"
 # NEON — OE no_neon precedent), DRI/DRI2 off (no libdrm on device),
 # autoreconf (no pre-generated configure upstream).
 mkdir -p "$P/xf86-video-msm/files/linux" "$P/xf86-video-msm/files/drm" "$P/xf86-video-msm/patches"
-cp /tmp/opencode/msm/debian/debian/include/linux/msm_mdp.h "$P/xf86-video-msm/files/linux/msm_mdp.h"
-cp /tmp/opencode/msm/debian/debian/include/drm/kgsl_drm.h "$P/xf86-video-msm/files/drm/kgsl_drm.h"
+# MSM kernel headers: original source (/tmp/opencode/msm, gone with the
+# wipe) is now committed under packages/xf86-video-msm/files/. Copy only
+# when the source exists; otherwise the repo files stand as-is.
+if [ -f /tmp/opencode/msm/debian/debian/include/linux/msm_mdp.h ]; then
+  cp /tmp/opencode/msm/debian/debian/include/linux/msm_mdp.h "$P/xf86-video-msm/files/linux/msm_mdp.h"
+  cp /tmp/opencode/msm/debian/debian/include/drm/kgsl_drm.h "$P/xf86-video-msm/files/drm/kgsl_drm.h"
+elif [ ! -f "$P/xf86-video-msm/files/linux/msm_mdp.h" ]; then
+  echo "21-packages-x: msm headers missing (no /tmp source, no repo files)" >&2; exit 1
+fi
 mkdir -p "$P/xinit" "$P/xkbcomp"
 cat > "$P/xinit/PKG.yml" <<'EOF'
 name: xinit

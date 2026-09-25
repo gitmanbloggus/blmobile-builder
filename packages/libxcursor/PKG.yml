@@ -9,11 +9,12 @@ sha256: 3ad3e9f8251094af6fe8cb4afcf63e28df504d46bfa5a5529db74a505d628782
 depends: [libx11, libxrender, libxfixes]
 makedepends: []
 build: |
-  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-malloc0returnsnull --disable-shared --enable-static CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-malloc0returnsnull CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 package: |
   make install DESTDIR="$PKGDIR"
   find "$PKGDIR" -name '*.la' -delete
+  # static-only world: flatten transitive deps into Libs
   sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lXfixes -lXrender -lX11 -lxcb -lXau -lXdmcp -lpthread|' $(find "$PKGDIR" -name "*.pc")
   find "$PKGDIR" -name '*.la' -delete
 size_budget_kb: 1024

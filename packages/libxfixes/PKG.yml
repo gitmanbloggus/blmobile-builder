@@ -9,11 +9,12 @@ sha256: de1cd33aff226e08cefd0e6759341c2c8e8c9faf8ce9ac6ec38d43e287b22ad6
 depends: [fixesproto, libx11]
 makedepends: []
 build: |
-  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-malloc0returnsnull --disable-shared --enable-static CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static  CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 package: |
   make install DESTDIR="$PKGDIR"
   find "$PKGDIR" -name '*.la' -delete
+  # static-only world: flatten transitive deps into Libs
   sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lX11 -lxcb -lXau -lXdmcp -lpthread|' $(find "$PKGDIR" -name "*.pc")
   find "$PKGDIR" -name '*.la' -delete
 size_budget_kb: 1024
