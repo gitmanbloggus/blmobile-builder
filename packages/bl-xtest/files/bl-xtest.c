@@ -37,10 +37,16 @@ int main(int argc, char **argv)
 		XSelectInput(d, w, ExposureMask | StructureNotifyMask);
 		{
 			XEvent e2;
+			XWindowAttributes wa;
 			int i;
-			for (i = 0; i < 100; i++) {
-				XNextEvent(d, &e2);
-				if (e2.type == MapNotify) break;
+			/* MapNotify fires at MapWindow time, possibly before we
+			 * subscribed: if already viewable, do not wait. */
+			XGetWindowAttributes(d, w, &wa);
+			if (wa.map_state != IsViewable) {
+				for (i = 0; i < 100; i++) {
+					XNextEvent(d, &e2);
+					if (e2.type == MapNotify) break;
+				}
 			}
 			fprintf(stderr, "xtort: mapped\n");
 		}

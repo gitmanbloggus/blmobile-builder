@@ -531,7 +531,7 @@ mkdir -p "$P/bl-xtest/files"
 cat > "$P/bl-xtest/PKG.yml" <<'EOF'
 name: bl-xtest
 version: 0.1.0
-release: 5
+release: 6
 desc: Minimal X client to validate Xfbdev (box + text, exits on key)
 license: MIT
 arch: [armv4t, armv5te, armv6]
@@ -586,10 +586,16 @@ int main(int argc, char **argv)
 		XSelectInput(d, w, ExposureMask | StructureNotifyMask);
 		{
 			XEvent e2;
+			XWindowAttributes wa;
 			int i;
-			for (i = 0; i < 100; i++) {
-				XNextEvent(d, &e2);
-				if (e2.type == MapNotify) break;
+			/* MapNotify fires at MapWindow time, possibly before we
+			 * subscribed: if already viewable, do not wait. */
+			XGetWindowAttributes(d, w, &wa);
+			if (wa.map_state != IsViewable) {
+				for (i = 0; i < 100; i++) {
+					XNextEvent(d, &e2);
+					if (e2.type == MapNotify) break;
+				}
 			}
 			fprintf(stderr, "xtort: mapped\n");
 		}
