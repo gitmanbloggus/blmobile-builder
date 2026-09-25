@@ -18,6 +18,7 @@ cat > "$root/buildctl" <<'EOF'
 #     (--fat: sd-boot boards also copy bootfiles/ to the mounted p1 FAT32)
 #   buildctl boot <board>[/variant]                   boot it: fastboot boot (trout), qemu-system-arm (qemu)
 #   buildctl ssh <board>                              ssh to the board over usb0
+#   buildctl push <board> [--to DIR] FILE...        scp files to the board (port of Lenny 60)
 #   buildctl serve [port]                             serve packages/repo over HTTP (for on-device bpm)
 #   buildctl enable-internet [--iface IF] [--no-nat]  USB link + NAT sharing (host .200, phone .202)
 #   buildctl init [--full]                            fetch toolchain + binary files, verify setup
@@ -183,6 +184,40 @@ cmd_ssh() {
 	esac
 }
 
+# Port of full-lenny scripts/60-push-to-dream.sh (bash -> POSIX sh).
+# Pushes files over scp -O (legacy protocol: our dropbear serves the
+# scp receiver, no SFTP subsystem on device). Modern crypto suffices
+# (dropbear 2024 + ed25519 host key); password prompts when keyless.
+cmd_push() {
+	[ $# -ge 2 ] || die "usage: buildctl push <board> [--host IP] [--user U] [--to DIR] [--key PATH] FILE..."
+	parse_spec "$1"; shift
+	host="192.168.0.202"; user="root"; dest="/root"; key="${DREAM_SSH_KEY:-$HOME/.ssh/id_rsa}"
+	files=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--host) host="$2"; shift 2 ;;
+			--user) user="$2"; shift 2 ;;
+			--to) dest="$2"; shift 2 ;;
+			--key) key="$2"; shift 2 ;;
+			-h|--help) echo "usage: buildctl push <board> [--host IP] [--user U] [--to DIR] [--key PATH] FILE..."; return 0 ;;
+			-*) die "unknown option: $1" ;;
+			*) files="$files $1"; shift ;;
+		esac
+	done
+	[ -n "$files" ] || die "buildctl push: no files"
+	for f in $files; do [ -f "$f" ] || die "no such file: $f"; done
+	if ! ping -c1 -W2 "$host" >/dev/null 2>&1; then
+		die "$host unreachable (phone: modprobe g_ether, check usb0; host: 192.168.0.200/24)"
+	fi
+	# shellcheck disable=SC2086
+	if [ -f "$key" ]; then
+		scp -O -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 -i "$key" $files "$user@$host:$dest"
+	else
+		echo "buildctl: no key at $key, password prompt" >&2
+		scp -O -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 $files "$user@$host:$dest"
+	fi
+	echo "buildctl: pushed$files to $user@$host:$dest"
+}
 cmd_serve() {
 	port="${1:-8000}"
 	[ -d "$ROOT/packages/repo" ] || die "no packages/repo (build packages first)"
@@ -495,6 +530,7 @@ case "$cmd" in
 	ssh) cmd_ssh "$@" ;;
 	serve) cmd_serve "$@" ;;
 	enable-internet) cmd_enable_internet "$@" ;;
+	push) cmd_push "$@" ;;
 	init) cmd_init "$@" ;;
 	help|--help|-h) sed -n '2,18p' "$0" ;;
 	*) die "unknown command: $cmd (try: buildctl help)" ;;

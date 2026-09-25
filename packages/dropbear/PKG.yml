@@ -1,6 +1,6 @@
 name: dropbear
 version: 2024.84
-release: 3
+release: 4
 desc: SSH server/client + boot-time daemon hook (static)
 license: MIT
 arch: [armv4t, armv5te, armv6]
@@ -10,10 +10,11 @@ depends: [zlib]
 makedepends: []
 build: |
   ./configure --host=arm-linux-musleabi --prefix=/usr --disable-pam --disable-utmp --disable-wtmp --disable-lastlog --with-zlib="$OVERLAY/usr" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
-  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) PROGRAMS="dropbear dbclient dropbearkey" LDFLAGS="$LDFLAGS -static"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) PROGRAMS="dropbear dbclient dropbearkey scp" LDFLAGS="$LDFLAGS -static"
 package: |
   install -Dm755 dropbear "$PKGDIR/usr/sbin/dropbear"
   install -Dm755 dbclient "$PKGDIR/usr/bin/dbclient"
   install -Dm755 dropbearkey "$PKGDIR/usr/bin/dropbearkey"
+  install -Dm755 scp "$PKGDIR/usr/bin/scp"
   install -Dm755 "$PKGFILES/30-dropbear.sh" "$PKGDIR/etc/rc.local.d/30-dropbear.sh"
 size_budget_kb: 2048
