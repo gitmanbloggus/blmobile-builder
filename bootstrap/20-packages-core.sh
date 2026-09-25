@@ -109,7 +109,9 @@ LDFLAGS="${LDFLAGS:-} -L$overlay/usr/lib"
 export PKG_CONFIG_LIBDIR="$overlay/usr/lib/pkgconfig:$overlay/usr/share/pkgconfig"
 export PKG_CONFIG_PATH="$overlay/usr/lib/pkgconfig:$overlay/usr/share/pkgconfig"
 export PKG_CONFIG_SYSROOT_DIR="$overlay"
-export PATH="$root/toolchain/host/usr/bin:$PATH"
+# System dirs first (after our host tools): third-party shims in PATH
+# (e.g. a broken linuxbrew ld shadowing /usr/bin/ld) must never win.
+export PATH="$root/toolchain/host/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 export CC CFLAGS LDFLAGS OVERLAY="$overlay"
 export BLROOT="$root"
 
