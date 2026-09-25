@@ -103,9 +103,20 @@ if [ -d "$out/modinst/lib/modules" ]; then
 	cp -r "$out/modinst/lib/modules/." "$rfs/lib/modules/"
 	for kv in "$rfs"/lib/modules/*/; do
 		[ -d "$kv" ] || continue
-		(cd "$kv" && find kernel -name '*.ko' 2>/dev/null | sed 's|$|:|' > modules.dep)
-		: > "$kv/modules.alias"
-		: > "$kv/modules.symbols"
+		rel="$(basename "$kv")"
+		# Prefer a real depmod map (keeps inter-module deps: ext4->jbd2).
+		# Host depmod is arch-independent (reads ELF, needs no target tools).
+		if [ -s "$kv/modules.dep" ]; then
+			echo "-- keeping vendored modules.dep for $rel"
+		elif command -v depmod >/dev/null 2>&1 \
+			&& depmod -b "$rfs" "$rel" 2>/dev/null; then
+			echo "-- depmod map for $rel"
+		else
+			(cd "$kv" && find kernel -name '*.ko' 2>/dev/null | sed 's|$|:|' > modules.dep)
+			echo "-- crude modules.dep fallback for $rel"
+		fi
+		[ -f "$kv/modules.alias" ] || : > "$kv/modules.alias"
+		[ -f "$kv/modules.symbols" ] || : > "$kv/modules.symbols"
 	done
 	echo "-- staged kernel modules + modules.dep"
 fi
