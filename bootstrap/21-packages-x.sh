@@ -555,8 +555,21 @@ cat > "$P/bl-xtest/files/bl-xtest.c" <<'EOF'
 #include <unistd.h>
 #include <X11/Xlib.h>
 
+static int t_argc;
+static char **t_argv;
+
+static int want(const char *n)
+{
+	int i;
+	if (t_argc < 3) return 1;
+	for (i = 2; i < t_argc; i++)
+		if (!strcmp(t_argv[i], n)) return 1;
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
+	t_argc = argc; t_argv = argv;
 	Display *d;
 	int s;
 	Window w;
