@@ -524,7 +524,7 @@ mkdir -p "$P/bl-xtest/files"
 cat > "$P/bl-xtest/PKG.yml" <<'EOF'
 name: bl-xtest
 version: 0.1.0
-release: 2
+release: 3
 desc: Minimal X client to validate Xfbdev (box + text, exits on key)
 license: MIT
 arch: [armv4t, armv5te, armv6]
@@ -568,6 +568,23 @@ int main(int argc, char **argv)
 	XSetForeground(d, gc, BlackPixel(d, s));
 	fs = XLoadQueryFont(d, "fixed");
 	if (fs) XSetFont(d, gc, fs->fid);
+	/* Torture mode (fluxbox segfault triage): --torture runs each fill
+	 * primitive with an XSync checkpoint so the server-killing call is
+	 * named in the output. Exercises PolyFillRectangle (core 70, the
+	 * fluxbox BadMatch), CopyArea, and point/line siblings. */
+	if (argc > 1 && !strcmp(argv[1], "--torture")) {
+		XSetForeground(d, gc, BlackPixel(d, s));
+#define STEP(name, call) do { fprintf(stderr, "xtort: " name "\n"); call; XSync(d, 0); fprintf(stderr, "xtort: " name " ok\n"); } while (0)
+		STEP("fill-rect", XFillRectangle(d, w, gc, 30, 30, 100, 60));
+		STEP("fill-arc", XFillArc(d, w, gc, 150, 30, 80, 60, 0, 360 * 64));
+		STEP("copy-area", XCopyArea(d, w, w, gc, 30, 30, 100, 60, 140, 90));
+		STEP("points", XDrawPoints(d, w, gc, CoordModeOrigin, (XPoint[]){{10,10},{20,20},{30,10}}, 3));
+		STEP("lines", XDrawLines(d, w, gc, CoordModeOrigin, (XPoint[]){{10,140},{150,140},{150,100}}, 3));
+		STEP("fill-poly", XFillPolygon(d, w, gc, Complex, CoordModeOrigin, (XPoint[]){{200,100},{260,100},{230,140}}, 3));
+#undef STEP
+		XCloseDisplay(d);
+		return 0;
+	}
 	/* Headless-proof harness: draw on first Expose, snapshot the pixels
 	 * back with XGetImage and write checksums to /tmp/bl-xtest.pixels,
 	 * exit on key or after ~8s. Proves the draw path with no eyeballs
