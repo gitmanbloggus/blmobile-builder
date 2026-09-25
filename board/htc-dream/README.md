@@ -15,7 +15,7 @@ galoula.net HTC-DREAM-G1 Native_Debian tutorial). Replaces the
 | Part     | State      | Notes |
 |----------|------------|-------|
 | BOOT     | ok         | `fastboot boot` boot.img; raw zImage alone hangs (needs kernel+ramdisk, trout header contract) |
-| DISPLAY  | partial    | 2.6.32 GALOULA framebuffer unfreezes Xorg (the 2.6.29 MDP22 fb froze the screen); portrait fbcon kept as boot indicator, rotation off |
+| DISPLAY  | ok         | Xfbdev renders on the 2.6.32 GALOULA framebuffer (bl-xtest box on screen, Sep 2026); portrait fbcon kept as boot indicator, rotation off |
 | TOUCH    | unverified | synaptics input check pending against the 2.6.32 input stack |
 | GSM      | broken     | voice/radio out of scope; AMSS 6225 assumed |
 | WIFI     | broken     | TI wl1251 deferred (compat backport or HTC tiwlan); per-device NVS, extract-only |
