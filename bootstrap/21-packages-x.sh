@@ -225,7 +225,7 @@ mkdir -p "$P/xserver"
 cat > "$P/xserver/PKG.yml" <<'EOF'
 name: xserver
 version: 1.12.4
-release: 1
+release: 2
 desc: Xorg server + KDrive Xfbdev, 1.12 era (matches xf86-video-msm; no GL/DRI; SDK for DDX)
 license: MIT
 arch: [armv4t, armv5te, armv6]
@@ -288,6 +288,23 @@ termios.h branch on non-glibc Linux.
  #include <termio.h>
  #else                           /* __GLIBC__ */
  #include <termios.h>
+EOF
+cat > "$P/xserver/patches/0003-kdrive-option-equals.patch" <<'EOF'
+kdrive KdGetOptions copies the '=' into the key (strndup len tam_key+1),
+so no key=value pointer/keyboard option ever matches ("device=" !=
+"device"). All -mouse/-keybd device= (and XkbLayout= etc.) options are
+dead without this. One-character fix.
+--- a/hw/kdrive/src/kinput.c
++++ b/hw/kdrive/src/kinput.c
+@@ -1055,7 +1055,7 @@
+ 
+     if (strchr(string, '=')) {
+         tam_key = (strchr(string, '=') - string);
+-        key = strndup(string, tam_key + 1);
++        key = strndup(string, tam_key);
+         if (!key)
+             goto out;
+ 
 EOF
 
 # --- input stack for Xorg: eudev (libudev only) + libevdev + mtdev,
