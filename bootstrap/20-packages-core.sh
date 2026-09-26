@@ -1353,3 +1353,29 @@ package: |
 size_budget_kb: 64
 EOF
 echo "vital recipe ok"
+
+# --- memtester 4.5.1 r1 (RAM triage; djb conf-cc/conf-ld, not make vars) ---
+mkdir -p "$P/memtester"
+cat > "$P/memtester/PKG.yml" <<'PKGEOF'
+name: memtester
+version: 4.5.1
+release: 1
+desc: RAM tester for flaky-hardware triage (static)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+source: https://pyropus.ca/software/memtester/old-versions/memtester-4.5.1.tar.gz
+sha256: 1c5fc2382576c084b314cfd334d127a66c20bd63892cac9f445bc1d8b4ca5a47
+depends: []
+makedepends: []
+build: |
+  # djb-style: compiler comes from conf-cc/conf-ld, not make variables.
+  # (Host gcc 16 defaults to C23, where int (*fp)() means zero args.)
+  echo "$CC $CFLAGS" > conf-cc
+  echo "$CC $LDFLAGS -static" > conf-ld
+  make
+  "$STRIP" memtester
+package: |
+  install -Dm755 memtester "$PKGDIR/usr/bin/memtester"
+size_budget_kb: 256
+PKGEOF
+echo "memtester recipe ok"
