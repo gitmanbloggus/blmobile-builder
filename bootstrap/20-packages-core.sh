@@ -463,7 +463,7 @@ echo "busybox+musl+libgcc recipes ok"
 cat > "$P/bl-init/PKG.yml" <<'EOF'
 name: bl-init
 version: 0.1.0
-release: 10
+release: 11
 desc: Minimal PID1 + base /etc for Balloon Linux Mobile
 license: MIT
 arch: [any]
@@ -596,6 +596,10 @@ int main(void)
 		unsigned i, k;
 		for (i = 0; i < sizeof t / sizeof t[0]; i++) {
 			snprintf(p, sizeof p, "/dev/%s", t[i].n);
+			/* A stale regular file here (born from a redirect on
+			 * an old boot without nodes) would block mknod and
+			 * silently eat writes forever: remove first. */
+			unlink(p);
 			mknod(p, (t[i].blk ? S_IFBLK : S_IFCHR) | t[i].m,
 			      makedev(t[i].ma, t[i].mi));
 		}
