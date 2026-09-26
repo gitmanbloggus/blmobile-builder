@@ -1,0 +1,17 @@
+name: xev
+version: 1.2.5
+release: 1
+desc: X event debugger (Motion/Button/Key ground truth for input bring-up)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://www.x.org/releases/individual/app/xev-1.2.5.tar.xz
+sha256: c9461a4389714e0f33974f9e75934bdc38d836a0f059b8dc089c7cbf2ce36ec1
+depends: [libx11]
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  rm -rf "$PKGDIR/usr/share/man"
+size_budget_kb: 256

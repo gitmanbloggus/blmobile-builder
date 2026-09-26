@@ -394,6 +394,10 @@ config BL_PKG_BL_XTEST
 	bool "bl-xtest (X smoke test)"
 	default n
 
+config BL_PKG_XEV
+	bool "xev (X event debugger)"
+	default n
+
 endmenu
 
 menu "Desktop window managers (Phase 4)"
