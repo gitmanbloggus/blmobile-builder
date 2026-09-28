@@ -1,6 +1,6 @@
 name: pixman
 version: 0.40.0
-release: 1
+release: 2
 desc: Pixel manipulation library, last autotools release (static)
 license: MIT
 arch: [armv4t, armv5te, armv6]
@@ -9,7 +9,7 @@ sha256: 6d200dec3740d9ec4ec8d1180e25779c00bc749f94278c8b9021f5534db223fc
 depends: []
 makedepends: []
 build: |
-  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-arm-neon --disable-arm-simd --disable-gtk CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-arm-neon --disable-arm-simd --disable-gtk CC="$CC" CFLAGS="$CFLAGS -fPIC" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 package: |
   make install DESTDIR="$PKGDIR"

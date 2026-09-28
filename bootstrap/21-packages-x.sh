@@ -40,6 +40,7 @@ genproto compositeproto 0.4.2 049359f0be0b2b984a8149c966dd04e8c58e6eade2a4a309cf
 genproto xineramaproto 1.2.1 977574bb3dc192ecd9c55f59f991ec1dff340be3e31392c95deff423da52485b bz2
 genproto recordproto 1.14.2 a777548d2e92aa259f1528de3c4a36d15e07a4650d0976573a8e2ff5437e7370 bz2
 genproto scrnsaverproto 1.2.2 8bb70a8da164930cceaeb4c74180291660533ad3cc45377b30a795d1b85bcd65 bz2
+genproto videoproto 2.3.1 3ec76d24931d1e08c6c8d0b89a25e32dc44bc8f87d1dcb3fe201e3c99f89635a bz2
 genproto resourceproto 1.2.0 3c66003a6bdeb0f70932a9ed3cf57cc554234154378d301e0c5cfa189d8f6818 bz2
 genproto xcmiscproto 1.2.2 b13236869372256c36db79ae39d54214172677fb79e9cdc555dceec80bd9d2df bz2
 genproto bigreqsproto 1.1.2 462116ab44e41d8121bfde947321950370b285a5316612b8fce8334d50751b1e bz2
@@ -95,6 +96,20 @@ genlib libxrandr libxrandr 1.5.2 https://www.x.org/releases/individual/lib/libXr
 genlib libxcursor libxcursor 1.2.0 https://www.x.org/releases/individual/lib/libXcursor-1.2.0.tar.bz2 3ad3e9f8251094af6fe8cb4afcf63e28df504d46bfa5a5529db74a505d628782 "Cursor management library" "libx11, libxrender, libxfixes" "--disable-malloc0returnsnull"
 genlib libxft libxft 2.3.3 https://www.x.org/releases/individual/lib/libXft-2.3.3.tar.bz2 225c68e616dd29dbb27809e45e9eadf18e4d74c50be43020ef20015274529216 "X FreeType interface library" "freetype, fontconfig, libx11, libxrender" ""
 echo "libs ok (libXfixes 5.0.3 to match fixesproto 5.0; xcb URLs are case/extension-sensitive)"
+# -fPIC pixman: the Xorg DDX's shared dixmods cannot link a non-PIC
+# static archive (R_ARM_TLS_LE32). Static consumers are unaffected.
+python3 - "$P/pixman/PKG.yml" <<'PYEOF2'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = 'CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"'
+assert old in s
+s = s.replace(old, 'CFLAGS="$CFLAGS -fPIC" LDFLAGS="$LDFLAGS"', 1)
+assert '\nrelease: 1' in s
+s = s.replace('\nrelease: 1', '\nrelease: 2', 1)
+open(p, 'w').write(s)
+print('pixman -fPIC ok')
+PYEOF2
 
 # --- util-macros (configure-time .pc check in many X packages) ---
 mkdir -p "$P/util-macros"
@@ -225,22 +240,24 @@ mkdir -p "$P/xserver"
 cat > "$P/xserver/PKG.yml" <<'EOF'
 name: xserver
 version: 1.12.4
-release: 2
+release: 3
 desc: Xorg server + KDrive Xfbdev, 1.12 era (matches xf86-video-msm; no GL/DRI; SDK for DDX)
 license: MIT
 arch: [armv4t, armv5te, armv6]
 source: https://www.x.org/releases/individual/xserver/xorg-server-1.12.4.tar.bz2
 sha256: 8ac07c35306ba3fb3c0972722dd4e919303039eca1d40ac7862560e0b2c94cf7
-depends: [util-macros, xproto, randrproto, renderproto, xextproto, inputproto, kbproto, fontsproto, fixesproto, damageproto, xcmiscproto, bigreqsproto, compositeproto, recordproto, scrnsaverproto, resourceproto, xineramaproto, xf86vidmodeproto, xtrans, pixman, libxfont, libxau, libxshmfence, libmd, libxkbfile, libpciaccess]
+depends: [util-macros, xproto, randrproto, renderproto, xextproto, inputproto, kbproto, fontsproto, fixesproto, damageproto, xcmiscproto, bigreqsproto, compositeproto, recordproto, scrnsaverproto, videoproto, resourceproto, xineramaproto, xf86vidmodeproto, xtrans, pixman, libxfont, libxau, libxshmfence, libmd, libxkbfile, libpciaccess]
 makedepends: []
 build: |
-  # NOTE: Xorg DDX off: its shared dixmods cannot link our non-PIC
-  # static pixman (R_ARM_TLS_LE32). KDrive Xfbdev only (static link
-  # is fine); re-enable xorg alongside a -fPIC pixman for xf86-video-msm.
+  # Xorg server enabled (was Xfbdev-only) so DDX drivers (xf86-video-msm)
   # have a server to load into; the SDK (xorg-server.pc + sdk headers)
   # it installs is what DDX recipes build against. Xfbdev stays the
   # default `X` (see below); Xorg runs explicitly with an xorg.conf.
-  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-xorg --disable-xvfb --disable-xnest --disable-xephyr --disable-dmx --disable-glx --disable-dri --disable-dri2 --disable-xv --disable-xvmc --enable-kdrive --enable-xfbdev --enable-kdrive-evdev --disable-config-udev --disable-config-hal --disable-config-wscons --disable-docs --disable-devel-docs --disable-selective-werror --with-default-font-path=/usr/share/fonts/misc:unscaled,/usr/share/fonts/cursor:unscaled --with-xkb-path=/usr/share/X11/xkb --with-xkb-bin-directory=/usr/bin CC="$CC" CFLAGS="$CFLAGS -D_GNU_SOURCE" LDFLAGS="$LDFLAGS"
+  # (Needs -fPIC pixman for the shared dixmods: R_ARM_TLS_LE32.)
+  # have a server to load into; the SDK (xorg-server.pc + sdk headers)
+  # it installs is what DDX recipes build against. Xfbdev stays the
+  # default `X` (see below); Xorg runs explicitly with an xorg.conf.
+  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --localstatedir=/var --enable-xorg --disable-xvfb --disable-xnest --disable-xephyr --disable-dmx --disable-glx --disable-dri --disable-dri2 --disable-xv --disable-xvmc --enable-kdrive --enable-xfbdev --enable-kdrive-evdev --disable-config-udev --disable-config-hal --disable-config-wscons --disable-docs --disable-devel-docs --disable-selective-werror --with-default-font-path=/usr/share/fonts/misc:unscaled,/usr/share/fonts/cursor:unscaled --with-xkb-path=/usr/share/X11/xkb --with-xkb-bin-directory=/usr/bin CC="$CC" CFLAGS="$CFLAGS -D_GNU_SOURCE" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 package: |
   make install DESTDIR="$PKGDIR"
