@@ -342,7 +342,10 @@ makedepends: []
 build: |
   # Standalone libudev without systemd: daemon, helpers, blkid, selinux
   # and kmod support all off; only src/libudev gets built.
-  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-programs --disable-blkid --disable-selinux --disable-manpages --disable-kmod --disable-mtd_probe CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-programs --disable-blkid --disable-selinux --disable-manpages --disable-kmod --disable-mtd_probe CC="$CC" CFLAGS="$CFLAGS -std=gnu99 -fPIC" LDFLAGS="$LDFLAGS"
+  # libudev.la links the shared helper lib: build it first (the
+  # default subdir-only make skips it and fails).
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) -C src/shared libudev_shared.la
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) -C src/libudev
 package: |
   make -C src/libudev install DESTDIR="$PKGDIR"
@@ -391,14 +394,14 @@ size_budget_kb: 1024
 EOF
 cat > "$P/xf86-input-evdev/PKG.yml" <<'EOF'
 name: xf86-input-evdev
-version: 2.10.6
+version: 2.7.3
 release: 1
 desc: evdev X input driver (touchscreen/keyboard/trackball via InputClass)
 license: MIT
 arch: [armv4t, armv5te, armv6]
-source: https://www.x.org/releases/individual/driver/xf86-input-evdev-2.10.6.tar.bz2
-sha256: 8726073e81861bc7b2321e76272cbdbd33c7e1a121535a9827977265b9033ec0
-depends: [xserver, eudev, libevdev, mtdev, libx11, inputproto]
+source: https://www.x.org/releases/individual/driver/xf86-input-evdev-2.7.3.tar.bz2
+sha256: eb389413602c3d28c44bbfab0477c98582f0e2f5be5f41986e58e93a033fa504
+depends: [xserver, eudev, libx11, inputproto]
 makedepends: []
 build: |
   # Xorg driver module: shared .so (the server dlopens it) — no

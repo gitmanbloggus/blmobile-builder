@@ -11,7 +11,10 @@ makedepends: []
 build: |
   # Standalone libudev without systemd: daemon, helpers, blkid, selinux
   # and kmod support all off; only src/libudev gets built.
-  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-programs --disable-blkid --disable-selinux --disable-manpages --disable-kmod --disable-mtd_probe CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-programs --disable-blkid --disable-selinux --disable-manpages --disable-kmod --disable-mtd_probe CC="$CC" CFLAGS="$CFLAGS -std=gnu99 -fPIC" LDFLAGS="$LDFLAGS"
+  # libudev.la links the shared helper lib: build it first (the
+  # default subdir-only make skips it and fails).
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) -C src/shared libudev_shared.la
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) -C src/libudev
 package: |
   make -C src/libudev install DESTDIR="$PKGDIR"
