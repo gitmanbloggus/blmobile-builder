@@ -1,0 +1,43 @@
+Drop the AT-SPI accessibility bridge from the X11 backend.
+
+gtk3 3.22 hard-requires atk-bridge-2.0 whenever the x11 backend is
+enabled (configure.ac:1396), which pulls in at-spi2-atk, at-spi2-core
+and dbus. Nothing on this target uses an assistive-technology client,
+and that chain is large for a 192MB handset, so the bridge is removed:
+ATK itself stays (gtk needs it for its own accessible objects), only the
+AT-SPI adaptor goes. Consequence: no screen-reader/AT-SPI support.
+--- a/configure
++++ b/configure
+@@ -26939,7 +26939,7 @@
+ ########################################
+ 
+ if test x$enable_x11_backend = xyes; then
+-   ATK_PACKAGES="atk atk-bridge-2.0"
++   ATK_PACKAGES="atk"
+ else
+    ATK_PACKAGES="atk"
+ fi
+--- a/gtk/a11y/gtkaccessibility.c
++++ b/gtk/a11y/gtkaccessibility.c
+@@ -37,9 +37,7 @@
+ #include <gtk/gtktogglebutton.h>
+ #include <gtk/gtkaccessible.h>
+ 
+-#ifdef GDK_WINDOWING_X11
+-#include <atk-bridge.h>
+-#endif
++/* atk-bridge dropped: see packages/gtk3/patches/0001-no-atk-bridge.patch */
+ 
+ static gboolean gail_focus_watcher      (GSignalInvocationHint *ihint,
+                                          guint                  n_param_values,
+@@ -988,9 +986,7 @@
+   _gtk_accessibility_override_atk_util ();
+   do_window_event_initialization ();
+ 
+-#ifdef GDK_WINDOWING_X11
+-  atk_bridge_adaptor_init (NULL, NULL);
+-#endif
++  /* No AT-SPI bridge in this build (no dbus/at-spi2 on the target). */
+ 
+   atk_misc_instance = g_object_new (GTK_TYPE_MISC_IMPL, NULL);
+ }

@@ -9,7 +9,7 @@ sha256: 0008dbd7ecf717e1e507eed1856ab0d9cf946d03201b85d5dcf61489bb02d720
 depends: [xineramaproto, libx11, libxext]
 makedepends: []
 build: |
-  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static  CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-malloc0returnsnull  CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 package: |
   make install DESTDIR="$PKGDIR"

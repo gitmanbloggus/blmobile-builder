@@ -9,7 +9,11 @@ sha256: 5e7b29b3f113ef870d1e3ecf8adf21f923396401604bda16d44be45e66052331
 depends: [pixman, fontconfig, freetype, libpng, libx11, libxext, libxrender]
 makedepends: []
 build: |
-  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-gtk-doc --disable-xlib-xcb --enable-xlib --enable-ft --enable-fc --enable-png --disable-xcb --disable-gl --disable-glesv2 --disable-egl --disable-svg --disable-pdf --disable-ps --disable-script --disable-interpreter --disable-trace --x-includes="$OVERLAY/usr/include" --x-libraries="$OVERLAY/usr/lib" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  # pdf/ps/svg backends are ON because gtk3's configure requires
+  # cairo-pdf.h, cairo-ps.h and cairo-svg.h unconditionally (it builds
+  # GtkPrintOperation regardless of --disable-cups). They only need
+  # zlib, which is already in the chain.
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-gtk-doc --disable-xlib-xcb --enable-xlib --enable-ft --enable-fc --enable-png --disable-xcb --disable-gl --disable-glesv2 --disable-egl --enable-svg --enable-pdf --enable-ps --disable-script --disable-interpreter --disable-trace --x-includes="$OVERLAY/usr/include" --x-libraries="$OVERLAY/usr/lib" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 package: |
   make install DESTDIR="$PKGDIR"

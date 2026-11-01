@@ -1,0 +1,64 @@
+name: gtk3
+version: 3.22.30
+release: 1
+desc: GTK+ 3 (X11 backend, static; no wayland/cups/a11y-bridge) for twaero
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://download.gnome.org/sources/gtk+/3.22/gtk+-3.22.30.tar.xz
+sha256: a1a4a5c12703d4e1ccda28333b87ff462741dc365131fbc94c218ae81d9a6567
+depends: [glib, cairo, pango, gdk-pixbuf, atk, libepoxy, libx11, libxext, libxrender, libxrandr, libxcursor, libxfixes, libxinerama, libxi, fontconfig, freetype]
+makedepends: []
+build: |
+  # 3.22.x is the last GTK3 that builds against this chain's glib 2.56
+  # (3.24 wants glib >= 2.57.2) and still ships autotools. X11 backend
+  # only; no wayland, no printing, no a11y bridge (at-spi2 is not
+  # packaged and the bridge is optional), no introspection.
+  # Codegen (glib-compile-resources/glib-mkenums/gdk-pixbuf-csource) is
+  # taken from the HOST tools on PATH -- the cross glib is static and
+  # ships no runnable binaries.
+  # --disable-schemas-compile: compiling GSettings schemas is a device-
+  # side/post-install step, not something to run under a cross build.
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static \
+    --enable-x11-backend --disable-wayland-backend --disable-broadway-backend \
+    --disable-introspection --disable-gtk-doc --disable-man --disable-schemas-compile \
+    --disable-cups --disable-papi --disable-colord --disable-cloudprint \
+    --x-includes="$OVERLAY/usr/include" --x-libraries="$OVERLAY/usr/lib" \
+    CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  # gtk/Makefile invokes a BARE `gdbus-codegen` (no make variable to
+  # override), and the tarball ships no pre-generated gtkdbusgenerated.c,
+  # so it must be generated. The only one on PATH is the host's, from a
+  # modern glib, and it emits calls such as g_variant_builder_init_static()
+  # that do not exist in the 2.56 we link against -- it compiles with an
+  # implicit-declaration warning and then fails at link.
+  # The cross glib's own gdbus-codegen is a pure-Python script, so it runs
+  # on the host and emits 2.56-correct code. Shim just that one tool onto
+  # PATH: the overlay's bin is full of ARM binaries and busybox symlinks,
+  # so putting the whole directory first would break every other tool.
+  # A symlink will not do: the script locates its codegen module relative
+  # to its own path with os.path.abspath(), which does NOT resolve
+  # symlinks, so it looks beside the shim and then falls back to the
+  # host's /usr/share/glib-2.0. Point PYTHONPATH at the cross glib's
+  # module directory instead and invoke the real script.
+  # Written with printf, not a heredoc: these build: blocks are YAML
+  # literal scalars, so a heredoc body at column 0 ends the block and the
+  # rest of the recipe is silently truncated. (The glib recipe uses printf
+  # for its own shim for the same reason.)
+  mkdir -p "$PWD/.hostshim"
+  printf '%s\n%s\n' '#!/bin/sh' "PYTHONPATH=\"$OVERLAY/usr/share/glib-2.0:\$PYTHONPATH\" exec /usr/bin/python \"$OVERLAY/usr/bin/gdbus-codegen\" \"\$@\"" > "$PWD/.hostshim/gdbus-codegen"
+  chmod 755 "$PWD/.hostshim/gdbus-codegen"
+  PATH="$PWD/.hostshim:$PATH"; export PATH
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man" "$PKGDIR/usr/share/doc" "$PKGDIR/usr/share/gtk-doc"
+  # Every gtk3 utility and demo statically links the whole stack, so each
+  # weighs 15-17MB: gtk3-demo, gtk3-demo-application, gtk3-widget-factory,
+  # gtk3-icon-browser, gtk-builder-tool, gtk-launch, gtk-query-settings,
+  # gtk-query-immodules-3.0, gtk-update-icon-cache, gtk-encode-symbolic-svg.
+  # Together that is ~171MB on a 255MB partition. They still get built
+  # (install relinks them), they just have no business on the device --
+  # nothing here execs them, immodules are disabled and the icon cache is
+  # not rebuilt on target.
+  rm -rf "$PKGDIR/usr/bin"
+size_budget_kb: 51200

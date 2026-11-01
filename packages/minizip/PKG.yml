@@ -1,0 +1,42 @@
+name: minizip
+version: 1.3.1
+release: 1
+desc: minizip/unzip from zlib contrib (static; reads .wgt W3C widget ZIPs)
+license: Zlib
+arch: [armv4t, armv5te, armv6]
+source: https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+sha256: 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+depends: [zlib]
+makedepends: []
+build: |
+  # contrib/minizip ships no usable cross build (its configure.ac is not
+  # wired into zlib's own configure), and only the reader is needed, so
+  # compile the four translation units directly. Headers land under
+  # minizip/ because consumers include <minizip/unzip.h>.
+  cd contrib/minizip
+  for f in ioapi.c unzip.c zip.c mztools.c; do
+    "$CC" $CFLAGS -fPIC -c "$f" -o "${f%.c}.o"
+  done
+  "${CROSS_COMPILE}ar" rcs libminizip.a ioapi.o unzip.o zip.o mztools.o
+  "${CROSS_COMPILE}ranlib" libminizip.a
+  ls -l libminizip.a
+package: |
+  cd contrib/minizip
+  install -Dm644 libminizip.a "$PKGDIR/usr/lib/libminizip.a"
+  for h in unzip.h zip.h ioapi.h mztools.h crypt.h; do
+    install -Dm644 "$h" "$PKGDIR/usr/include/minizip/$h"
+  done
+  install -d "$PKGDIR/usr/lib/pkgconfig"
+  cat > "$PKGDIR/usr/lib/pkgconfig/minizip.pc" <<'PC'
+  prefix=/usr
+  libdir=${prefix}/lib
+  includedir=${prefix}/include
+  Name: minizip
+  Description: minizip/unzip (zlib contrib)
+  Version: 1.3.1
+  Requires: zlib
+  Libs: -L${libdir} -lminizip -lz
+  Cflags: -I${includedir}
+PC
+  sed -i 's/^  //' "$PKGDIR/usr/lib/pkgconfig/minizip.pc"
+size_budget_kb: 256

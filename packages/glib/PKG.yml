@@ -19,4 +19,12 @@ package: |
   find "$PKGDIR" -name '*.la' -delete
   rm -rf "$PKGDIR/usr/share/man" "$PKGDIR/usr/share/gtk-doc"
   sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lpcre -lffi -lpthread|' $(find "$PKGDIR" -name "glib-2.0.pc" -o -name "gobject-2.0.pc" -o -name "gmodule-2.0.pc" -o -name "gio-2.0.pc" -o -name "gthread-2.0.pc")
+  # gio pulls gmodule (giomodule.c -> g_module_*) and zlib
+  # (GZlibCompressor), but upstream declares both privately
+  # (Requires.private: gmodule-no-export-2.0, Libs.private: -lz), and
+  # pkg-config --libs -- which is what PKG_CHECK_MODULES runs -- does not
+  # expand private deps. Requires: is expanded, which is why gobject ->
+  # glib resolves and gio -> gmodule does not. Fold them into Libs, after
+  # -lgio-2.0 so a static link resolves them left to right.
+  sed -i -e 's|-lgio-2.0|-lgio-2.0 -lgmodule-2.0 -lz|' $(find "$PKGDIR" -name "gio-2.0.pc")
 size_budget_kb: 8192

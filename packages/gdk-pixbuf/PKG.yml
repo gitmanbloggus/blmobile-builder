@@ -9,11 +9,30 @@ sha256: fff85cf48223ab60e3c3c8318e2087131b590fd6f1737e42cb3759a3b427a334
 depends: [glib, libpng, libjpeg]
 makedepends: []
 build: |
+  # gio_can_sniff is a bare shell var that configure.ac only presets for
+  # mingw/darwin; on linux it stays empty, which makes shared-mime-info a
+  # hard requirement (configure.ac:673). shared-mime-info is a data package
+  # needing a host update-mime-database, and all it buys is GIO mime
+  # sniffing -- the per-loader signature sniffing that PNG/JPEG detection
+  # actually uses is unaffected. Preset it to skip that dependency.
+  export gio_can_sniff=no
   ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static --disable-gtk-doc --disable-man --disable-introspection --disable-modules --without-libtiff --with-included-loaders=png,jpeg --with-x11 CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  # The thumbnailer subdir needs ../gdk-pixbuf/loaders.cache, which is
+  # produced by RUNNING the freshly cross-built gdk-pixbuf-query-loaders --
+  # impossible on the build host. It is a desktop helper we do not ship, so
+  # drop it (and tests) from SUBDIRS; the library itself builds clean.
+  sed -i 's/^SUBDIRS = .*/SUBDIRS = gdk-pixbuf po/' Makefile
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 package: |
   make install DESTDIR="$PKGDIR"
   find "$PKGDIR" -name '*.la' -delete
   rm -rf "$PKGDIR/usr/bin" "$PKGDIR/usr/share/man" "$PKGDIR/usr/share/gtk-doc"
   sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lgobject-2.0 -lgmodule-2.0 -lglib-2.0 -lffi -lpcre -lpthread -lpng16 -lz -ljpeg|' $(find "$PKGDIR" -name "gdk-pixbuf-2.0.pc")
+  # gdk-pixbuf has used GIO (g_task_*, g_input_stream_*) since 2.26, but
+  # its .pc lists gio only under Requires.private -- which pkg-config
+  # --libs (what PKG_CHECK_MODULES uses) does not expand. In this
+  # static world that leaves every consumer short of -lgio-2.0; gtk3's
+  # gtk-update-icon-cache is the first to notice. It has to precede
+  # glib/gobject, since a static link resolves left to right.
+  sed -i -e 's|-lgdk_pixbuf-2.0|-lgdk_pixbuf-2.0 -lgio-2.0|' $(find "$PKGDIR" -name "gdk-pixbuf-2.0.pc")
 size_budget_kb: 4096
