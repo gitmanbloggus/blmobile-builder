@@ -1,0 +1,229 @@
+Replace the WebKitWebView widget host with native cairo painters.
+
+A .wgt is a W3C widget package (HTML/CSS/JS in a zip), which upstream
+hosts in a WebKitWebView. webkit2gtk needs C++17 and far more RAM than
+this target has (gcc 4.9 / musl / 192MB ARM11), so the widgets are drawn
+directly instead; wgtpaint.c carries the painters.
+
+Only two of the seven shipped packages declare access network="false"
+(Clock, AnalogClock), and the other five target services that were
+retired years ago, so they would render empty with a browser engine too.
+Those fall back to an icon-and-title tile so they stay visible.
+
+Everything outside the view itself -- the catalogue, placement, the
+press-and-hold drag, save/restore -- is untouched.
+--- a/twaero/src/widgets.h
++++ b/twaero/src/widgets.h
+@@ -8,9 +8,11 @@
+ 
+ typedef struct {
+     TwWgt *wgt;         /* borrowed from the catalogue */
+-    GtkWidget *frame;   /* event box holding the web view */
+-    GtkWidget *view;    /* WebKitWebView */
++    GtkWidget *frame;   /* event box holding the view */
++    GtkWidget *view;    /* GtkDrawingArea painted by wgtpaint.c */
+     int x, y, w, h;     /* position on the desktop, screen px */
++    int kind;           /* TwPaintKind for this package */
++    guint timer;        /* repaint tick, 0 when the widget is static */
+ } TwPlaced;
+ 
+ /* `layer` is the GtkFixed the instances live on. */
+--- a/twaero/src/widgets.c
++++ b/twaero/src/widgets.c
+@@ -1,6 +1,6 @@
+ #include "widgets.h"
+ 
+-#include <webkit2/webkit2.h>
++#include "wgtpaint.h"
+ 
+ #include "theme.h"
+ 
+@@ -21,47 +21,22 @@
+ static int grab_dx, grab_dy;        /* pointer offset inside the widget */
+ static gboolean moving;
+ 
+-/* A WebKitWebView hands connected GTK handlers the button press and
+- * nothing else: no motion, no release. Grabbing the pointer to the
+- * shell toplevel and listening there did not help either, between the
+- * web view, the overlay and its pass-through layer. So once a move
+- * starts the pointer is polled instead -- position and button state
+- * both come from the device, which routes around all of it. */
++/* The view used to be a WebKitWebView, which handed connected GTK
++ * handlers the button press and nothing else: no motion, no release.
++ * Grabbing the pointer to the shell toplevel did not help either,
++ * between the view, the overlay and its pass-through layer. The polling
++ * below routes around all of that, and is kept now that the view is a
++ * drawing area because the overlay half of the problem is unchanged. */
+ #define DRAG_POLL_MS 16
+ 
+ static guint drag_timer;
+ 
+ static void release_grab(void);
+ 
+-/* The 2009 packages expect the Samsung/W3C widget object the handset
+- * runtime injected. Without it they throw on the first line of onload
+- * and render blank, so a shim goes in before any document script. */
+-static const char *WIDGET_SHIM =
+-    "(function(){\n"
+-    "  if (window.widget) return;\n"
+-    "  var store = {};\n"
+-    "  try { store = JSON.parse(localStorage.getItem('twaero.prefs') || '{}'); }\n"
+-    "  catch (e) { store = {}; }\n"
+-    "  function flush() {\n"
+-    "    try { localStorage.setItem('twaero.prefs', JSON.stringify(store)); }\n"
+-    "    catch (e) {}\n"
+-    "  }\n"
+-    "  window.widget = {\n"
+-    "    identifier: location.pathname,\n"
+-    "    preferenceForKey: function (k) {\n"
+-    "      return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null;\n"
+-    "    },\n"
+-    "    setPreferenceForKey: function (v, k) { store[k] = v; flush(); },\n"
+-    "    openURL: function (u) { window.open(u, '_blank'); },\n"
+-    "    prepareForTransition: function () {},\n"
+-    "    performTransition: function () {},\n"
+-    "    setLocation: function () {},\n"
+-    "    getAttention: function () {},\n"
+-    "    onshow: null, onhide: null\n"
+-    "  };\n"
+-    "  window.fscommand = window.fscommand || function () {};\n"
+-    "  if (!window.initLocalString) window.initLocalString = function () {};\n"
+-    "})();\n";
++/* The JS shim that used to live here injected the Samsung/W3C widget
++ * object into each package before its own scripts ran. There is no
++ * script engine in this build -- the widgets are painted natively by
++ * wgtpaint.c -- so it is gone along with the web view. */
+ 
+ static char *conf_path(void)
+ {
+@@ -261,17 +236,29 @@
+     return FALSE;
+ }
+ 
+-static WebKitUserContentManager *content_manager(void)
++/* The package declares its size in its own device pixels; the instance
++ * is drawn into whatever box the desktop gave it. Scale uniformly and
++ * centre, so a widget keeps its aspect instead of being stretched. */
++static gboolean on_draw(GtkWidget *area, cairo_t *cr, gpointer data)
+ {
+-    WebKitUserContentManager *ucm = webkit_user_content_manager_new();
+-    WebKitUserScript *script = webkit_user_script_new(
+-        WIDGET_SHIM,
+-        WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+-        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
+-        NULL, NULL);
+-    webkit_user_content_manager_add_script(ucm, script);
+-    webkit_user_script_unref(script);
+-    return ucm;
++    TwPlaced *p = data;
++    double dw = MAX(1, p->wgt->width), dh = MAX(1, p->wgt->height);
++    double sc = MIN(p->w / dw, p->h / dh);
++
++    cairo_save(cr);
++    cairo_translate(cr, (p->w - dw * sc) / 2.0, (p->h - dh * sc) / 2.0);
++    cairo_scale(cr, sc, sc);
++    tw_paint_widget(cr, p->wgt, (TwPaintKind)p->kind);
++    cairo_restore(cr);
++    return TRUE;
++}
++
++static gboolean on_tick(gpointer data)
++{
++    TwPlaced *p = data;
++    if (p->view)
++        gtk_widget_queue_draw(p->view);
++    return G_SOURCE_CONTINUE;
+ }
+ 
+ /* Fit the declared size into a target box, keeping its aspect; the page
+@@ -295,7 +282,6 @@
+         double z = fit_zoom(p->wgt);
+         p->w = MAX(tw_px(40), (int)(p->wgt->width * z + 0.5));
+         p->h = MAX(tw_px(30), (int)(p->wgt->height * z + 0.5));
+-        webkit_web_view_set_zoom_level(WEBKIT_WEB_VIEW(p->view), z);
+         gtk_widget_set_size_request(p->view, p->w, p->h);
+         gtk_widget_set_size_request(p->frame, p->w, p->h);
+         clamp_into_desktop(p);
+@@ -316,24 +302,15 @@
+     p->w = MAX(tw_px(40), (int)(w->width * z + 0.5));
+     p->h = MAX(tw_px(30), (int)(w->height * z + 0.5));
+ 
+-    WebKitUserContentManager *ucm = content_manager();
+-    p->view = GTK_WIDGET(g_object_new(WEBKIT_TYPE_WEB_VIEW,
+-                                      "user-content-manager", ucm, NULL));
+-    g_object_unref(ucm);
+-
+-    WebKitSettings *s = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(p->view));
+-    webkit_settings_set_enable_developer_extras(s, g_getenv("TWAERO_DEBUG") != NULL);
+-    webkit_settings_set_enable_write_console_messages_to_stdout(
+-        s, g_getenv("TWAERO_DEBUG") != NULL);
+-    /* The packages are local pages that pull in their own css/js/images. */
+-    webkit_settings_set_allow_file_access_from_file_urls(s, TRUE);
+-    webkit_settings_set_javascript_can_access_clipboard(s, FALSE);
+-    webkit_settings_set_enable_back_forward_navigation_gestures(s, FALSE);
+-
+-    webkit_web_view_set_zoom_level(WEBKIT_WEB_VIEW(p->view), z);
++    p->kind = (int)tw_paint_kind(w);
+ 
+-    GdkRGBA transparent = { 0, 0, 0, 0 };
+-    webkit_web_view_set_background_color(WEBKIT_WEB_VIEW(p->view), &transparent);
++    p->view = gtk_drawing_area_new();
++    /* The widgets sit straight on the wallpaper: every package's css set
++     * a transparent body, and the painters honour that by drawing only
++     * their own art. App-paintable with no background keeps the desktop
++     * showing through. */
++    gtk_widget_set_app_paintable(p->view, TRUE);
++    g_signal_connect(p->view, "draw", G_CALLBACK(on_draw), p);
+ 
+     /* The view is sized explicitly and nothing is wrapped around it. A
+      * GtkScrolledWindow used to sit here to clip the page, but it takes
+@@ -350,8 +327,7 @@
+ 
+     /* The handlers hang off the web view, not the event box: a view owns
+      * its GdkWindow and would otherwise swallow the press before the box
+-     * ever saw it. Connected handlers run ahead of WebKit's own class
+-     * closure, so returning FALSE still lets the page react normally. */
++     * ever saw it. Returning FALSE still lets the press fall through. */
+     gtk_widget_add_events(p->view, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK |
+                                    GDK_POINTER_MOTION_MASK);
+     g_signal_connect(p->view, "button-press-event", G_CALLBACK(on_press), p);
+@@ -364,10 +340,9 @@
+     gtk_fixed_put(GTK_FIXED(layer), p->frame, p->x, p->y);
+     gtk_widget_show_all(p->frame);
+ 
+-    /* Again, after realize: WebKitWebView sets its own event mask when
+-     * it realizes, which drops anything added beforehand. Button presses
+-     * survived because the view wants those itself; motion did not, and
+-     * without motion a started drag never moved. */
++    /* Again after realize: a widget owning its GdkWindow can lose a mask
++     * set before realize, and without motion a started drag never
++     * moved. */
+     gtk_widget_add_events(p->view, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK |
+                                    GDK_POINTER_MOTION_MASK);
+     if (gtk_widget_get_window(p->view))
+@@ -375,11 +350,9 @@
+                               gdk_window_get_events(gtk_widget_get_window(p->view))
+                               | GDK_POINTER_MOTION_MASK | GDK_BUTTON_RELEASE_MASK);
+ 
+-    char *uri = g_filename_to_uri(w->content, NULL, NULL);
+-    if (uri) {
+-        webkit_web_view_load_uri(WEBKIT_WEB_VIEW(p->view), uri);
+-        g_free(uri);
+-    }
++    guint iv = tw_paint_interval((TwPaintKind)p->kind);
++    if (iv)
++        p->timer = g_timeout_add(iv, on_tick, p);
+ 
+     placed = g_list_append(placed, p);
+     return p;
+@@ -389,6 +362,10 @@
+ {
+     if (!p)
+         return;
++    if (p->timer) {
++        g_source_remove(p->timer);
++        p->timer = 0;
++    }
+     if (dragging == p) {
+         /* Being removed mid-drag, from the hook end_drag itself called:
+          * drop the grab and clear the state without re-entering it. */

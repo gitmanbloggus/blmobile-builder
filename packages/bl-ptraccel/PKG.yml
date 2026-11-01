@@ -1,0 +1,17 @@
+name: bl-ptraccel
+version: 0.1.0
+release: 1
+desc: Read/set X core pointer acceleration (trout trackball sensitivity)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: local
+sha256: skip
+depends: [libx11]
+makedepends: []
+build: |
+  # Same static-X link set as bl-xtest (libX11 pulls xcb/Xau/Xdmcp).
+  "$CC" $CFLAGS $LDFLAGS -Os -o bl-ptraccel bl-ptraccel.c -lX11 -lxcb -lXau -lXdmcp -lpthread
+  ls -l bl-ptraccel
+package: |
+  install -Dm755 bl-ptraccel "$PKGDIR/usr/bin/bl-ptraccel"
+size_budget_kb: 128

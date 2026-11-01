@@ -10,6 +10,7 @@ choice BL_PROFILE
 
 config BL_PROFILE_MINIMAL
 	bool "minimal (busybox + musl + bl-init)"
+	select BL_PKG_BPM
 	select BL_PKG_BUSYBOX
 	select BL_PKG_MUSL
 	select BL_PKG_BL_INIT
@@ -19,6 +20,7 @@ config BL_PROFILE_MINIMAL
 
 config BL_PROFILE_PHONE
 	bool "phone (minimal + dialer + sms)"
+	select BL_PKG_BPM
 	select BL_PKG_BUSYBOX
 	select BL_PKG_MUSL
 	select BL_PKG_BL_INIT
@@ -30,6 +32,7 @@ config BL_PROFILE_PHONE
 
 config BL_PROFILE_DESKTOP
 	bool "desktop (phone + Xfbdev + window manager)"
+	select BL_PKG_BPM
 	select BL_PKG_BUSYBOX
 	select BL_PKG_MUSL
 	select BL_PKG_BL_INIT
@@ -75,6 +78,32 @@ config BL_WM_MATCHBOX
 config BL_WM_FLUXBOX
 	bool "fluxbox (>=64MB, openbox alternative)"
 	select BL_PKG_FLUXBOX
+
+config BL_WM_TOUCHWIZ
+	bool "twaero (TouchWiz 2 lookalike; needs gtk3, >=128MB)"
+	select BL_PKG_TWAERO
+	select BL_PKG_GTK3
+	select BL_PKG_LIBEPOXY
+	select BL_PKG_LIBXI
+	select BL_PKG_ATK
+	select BL_PKG_GDK_PIXBUF
+	select BL_PKG_CAIRO
+	select BL_PKG_PANGO
+	select BL_PKG_GLIB
+	select BL_PKG_HARFBUZZ
+	select BL_PKG_LIBXML2
+	select BL_PKG_LIBFFI
+	select BL_PKG_LIBJPEG
+	select BL_PKG_LIBPNG
+	select BL_PKG_FONTCONFIG
+	select BL_PKG_FREETYPE
+	help
+	  Touchscreen home-screen shell: Xlib SubstructureRedirect WM core
+	  plus a GTK3 shell in one process. The .wgt home-screen widgets are
+	  drawn by native cairo painters, not WebKit (which does not build
+	  for this target), so only the two local clock widgets render; the
+	  network ones show as icon tiles. A static GTK3 build is large --
+	  raise CONFIG_BL_ROOTFS_MB to match.
 
 endchoice
 

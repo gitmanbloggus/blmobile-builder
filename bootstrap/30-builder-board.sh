@@ -196,6 +196,7 @@ choice BL_PROFILE
 
 config BL_PROFILE_MINIMAL
 	bool "minimal (busybox + musl + bl-init)"
+	select BL_PKG_BPM
 	select BL_PKG_BUSYBOX
 	select BL_PKG_MUSL
 	select BL_PKG_BL_INIT
@@ -205,6 +206,7 @@ config BL_PROFILE_MINIMAL
 
 config BL_PROFILE_PHONE
 	bool "phone (minimal + dialer + sms)"
+	select BL_PKG_BPM
 	select BL_PKG_BUSYBOX
 	select BL_PKG_MUSL
 	select BL_PKG_BL_INIT
@@ -216,6 +218,7 @@ config BL_PROFILE_PHONE
 
 config BL_PROFILE_DESKTOP
 	bool "desktop (phone + Xfbdev + window manager)"
+	select BL_PKG_BPM
 	select BL_PKG_BUSYBOX
 	select BL_PKG_MUSL
 	select BL_PKG_BL_INIT
@@ -261,6 +264,32 @@ config BL_WM_MATCHBOX
 config BL_WM_FLUXBOX
 	bool "fluxbox (>=64MB, openbox alternative)"
 	select BL_PKG_FLUXBOX
+
+config BL_WM_TOUCHWIZ
+	bool "twaero (TouchWiz 2 lookalike; needs gtk3, >=128MB)"
+	select BL_PKG_TWAERO
+	select BL_PKG_GTK3
+	select BL_PKG_LIBEPOXY
+	select BL_PKG_LIBXI
+	select BL_PKG_ATK
+	select BL_PKG_GDK_PIXBUF
+	select BL_PKG_CAIRO
+	select BL_PKG_PANGO
+	select BL_PKG_GLIB
+	select BL_PKG_HARFBUZZ
+	select BL_PKG_LIBXML2
+	select BL_PKG_LIBFFI
+	select BL_PKG_LIBJPEG
+	select BL_PKG_LIBPNG
+	select BL_PKG_FONTCONFIG
+	select BL_PKG_FREETYPE
+	help
+	  Touchscreen home-screen shell: Xlib SubstructureRedirect WM core
+	  plus a GTK3 shell in one process. The .wgt home-screen widgets are
+	  drawn by native cairo painters, not WebKit (which does not build
+	  for this target), so only the two local clock widgets render; the
+	  network ones show as icon tiles. A static GTK3 build is large --
+	  raise CONFIG_BL_ROOTFS_MB to match.
 
 endchoice
 
@@ -322,6 +351,16 @@ cat > "$B/Kconfig.packages" <<'EOF'
 menu "Packages (from packages/*/PKG.yml)"
 
 comment "Core utils — names must match packages/<pkgname>/PKG.yml"
+
+config BL_PKG_BPM
+	bool "bpm (on-device package manager)"
+	default y
+	help
+	  The package manager itself. Without it an image can only be
+	  reflashed wholesale, which makes this a buildroot-style image
+	  builder rather than a distribution. Its default repo is
+	  http://192.168.0.200:8000, which is what `buildctl serve` hosts
+	  over usb0.
 
 config BL_PKG_BUSYBOX
 	bool "busybox"
@@ -487,6 +526,22 @@ config BL_PKG_ATK
 
 config BL_PKG_GDK_PIXBUF
 	bool "gdk-pixbuf (image loaders for GTK+ 2)"
+	default n
+
+config BL_PKG_LIBXI
+	bool "libxi (XInput2; gtk3 x11 backend, libxtst)"
+	default n
+
+config BL_PKG_LIBEPOXY
+	bool "libepoxy (GL entry points; hard dep of gtk3)"
+	default n
+
+config BL_PKG_GTK3
+	bool "gtk3 (GTK+ 3.22, x11 backend, no a11y bridge)"
+	default n
+
+config BL_PKG_TWAERO
+	bool "twaero (TouchWiz 2 lookalike WM + shell)"
 	default n
 
 config BL_PKG_GTK2
@@ -719,6 +774,10 @@ config BL_PKG_XEV
 	bool "xev (X event debugger)"
 	default n
 
+config BL_PKG_BL_PTRACCEL
+	bool "bl-ptraccel (pointer acceleration tool)"
+	default n
+
 endmenu
 
 menu "Desktop window managers (Phase 4)"
@@ -752,6 +811,7 @@ CONFIG_BL_BOARD="qemu-arm"
 CONFIG_BL_KERNEL_REF="versatile-2.6.32"
 CONFIG_BL_PROFILE_MINIMAL=y
 # CONFIG_BL_PROFILE_PHONE is not set
+CONFIG_BL_PKG_BPM=y
 CONFIG_BL_PKG_BUSYBOX=y
 CONFIG_BL_PKG_MUSL=y
 CONFIG_BL_PKG_BL_INIT=y
@@ -775,6 +835,7 @@ CONFIG_BL_KERNEL_REF="versatile-2.6.32"
 # CONFIG_BL_PROFILE_MINIMAL is not set
 # CONFIG_BL_PROFILE_PHONE is not set
 CONFIG_BL_PROFILE_DESKTOP=y
+CONFIG_BL_PKG_BPM=y
 CONFIG_BL_PKG_BUSYBOX=y
 CONFIG_BL_PKG_MUSL=y
 CONFIG_BL_PKG_BL_INIT=y
@@ -816,6 +877,7 @@ CONFIG_BL_BOARD="htc-dream"
 CONFIG_BL_KERNEL_REF="trout-2.6.32-galoula"
 CONFIG_BL_PROFILE_MINIMAL=y
 # CONFIG_BL_PROFILE_PHONE is not set
+CONFIG_BL_PKG_BPM=y
 CONFIG_BL_PKG_BUSYBOX=y
 # CONFIG_BL_PKG_MUSL is not set
 CONFIG_BL_PKG_BL_INIT=y
@@ -844,6 +906,7 @@ CONFIG_BL_KERNEL_REF="trout-2.6.32-galoula"
 # CONFIG_BL_PROFILE_MINIMAL is not set
 # CONFIG_BL_PROFILE_PHONE is not set
 CONFIG_BL_PROFILE_DESKTOP=y
+CONFIG_BL_PKG_BPM=y
 CONFIG_BL_PKG_BUSYBOX=y
 CONFIG_BL_PKG_MUSL=y
 CONFIG_BL_PKG_BL_INIT=y
@@ -873,6 +936,7 @@ CONFIG_BL_WM_FLUXBOX=y
 CONFIG_BL_PKG_FLUXBOX=y
 CONFIG_BL_PKG_BL_XTEST=y
 CONFIG_BL_PKG_XEV=y
+CONFIG_BL_PKG_BL_PTRACCEL=y
 CONFIG_BL_PKG_XF86_VIDEO_MSM=y
 CONFIG_BL_PKG_XF86_INPUT_EVDEV=y
 CONFIG_BL_PKG_LIBXTST=y
@@ -899,6 +963,7 @@ CONFIG_BL_KERNEL_REF="trout-2.6.32-galoula"
 # CONFIG_BL_PROFILE_MINIMAL is not set
 # CONFIG_BL_PROFILE_PHONE is not set
 CONFIG_BL_PROFILE_DESKTOP=y
+CONFIG_BL_PKG_BPM=y
 CONFIG_BL_PKG_BUSYBOX=y
 CONFIG_BL_PKG_MUSL=y
 CONFIG_BL_PKG_BL_INIT=y
@@ -950,6 +1015,7 @@ CONFIG_BL_BOARD="htc-hd2"
 CONFIG_BL_KERNEL_REF="leo-2.6.32-froyo"
 CONFIG_BL_PROFILE_MINIMAL=y
 # CONFIG_BL_PROFILE_PHONE is not set
+CONFIG_BL_PKG_BPM=y
 CONFIG_BL_PKG_BUSYBOX=y
 # CONFIG_BL_PKG_MUSL is not set
 CONFIG_BL_PKG_BL_INIT=y
@@ -976,6 +1042,7 @@ CONFIG_BL_KERNEL_REF="leo-2.6.32-froyo"
 # CONFIG_BL_PROFILE_MINIMAL is not set
 # CONFIG_BL_PROFILE_PHONE is not set
 CONFIG_BL_PROFILE_DESKTOP=y
+CONFIG_BL_PKG_BPM=y
 CONFIG_BL_PKG_BUSYBOX=y
 CONFIG_BL_PKG_MUSL=y
 CONFIG_BL_PKG_BL_INIT=y

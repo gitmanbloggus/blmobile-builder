@@ -2,6 +2,16 @@ menu "Packages (from packages/*/PKG.yml)"
 
 comment "Core utils — names must match packages/<pkgname>/PKG.yml"
 
+config BL_PKG_BPM
+	bool "bpm (on-device package manager)"
+	default y
+	help
+	  The package manager itself. Without it an image can only be
+	  reflashed wholesale, which makes this a buildroot-style image
+	  builder rather than a distribution. Its default repo is
+	  http://192.168.0.200:8000, which is what `buildctl serve` hosts
+	  over usb0.
+
 config BL_PKG_BUSYBOX
 	bool "busybox"
 	default y
@@ -166,6 +176,22 @@ config BL_PKG_ATK
 
 config BL_PKG_GDK_PIXBUF
 	bool "gdk-pixbuf (image loaders for GTK+ 2)"
+	default n
+
+config BL_PKG_LIBXI
+	bool "libxi (XInput2; gtk3 x11 backend, libxtst)"
+	default n
+
+config BL_PKG_LIBEPOXY
+	bool "libepoxy (GL entry points; hard dep of gtk3)"
+	default n
+
+config BL_PKG_GTK3
+	bool "gtk3 (GTK+ 3.22, x11 backend, no a11y bridge)"
+	default n
+
+config BL_PKG_TWAERO
+	bool "twaero (TouchWiz 2 lookalike WM + shell)"
 	default n
 
 config BL_PKG_GTK2
@@ -396,6 +422,10 @@ config BL_PKG_BL_XTEST
 
 config BL_PKG_XEV
 	bool "xev (X event debugger)"
+	default n
+
+config BL_PKG_BL_PTRACCEL
+	bool "bl-ptraccel (pointer acceleration tool)"
 	default n
 
 endmenu

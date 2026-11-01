@@ -1,0 +1,43 @@
+name: twaero
+version: 0.1.0
+release: 3
+desc: TouchWiz 2 lookalike WM + shell (Xlib WM core + GTK3 shell, native widgets)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: git+https://github.com/gitmanbloggus/touchwiz2-xorg
+rev: 9813432be304c20c231de11c0b754735d523c66e
+depends: [gtk3, libxml2, libx11, libxext]
+makedepends: []
+build: |
+  # The native widget painters that stand in for the WebKitWebView the
+  # upstream shell hosts each .wgt in (see patches/0001).
+  cp "$PKGFILES/wgtpaint.c" "$PKGFILES/wgtpaint.h" twaero/src/
+  cd twaero
+  # CMake is bypassed on purpose: cross-CMake wants a toolchain file for
+  # no gain here, since the target is a flat list of C files, and the
+  # upstream CMakeLists also hard-requires webkit2gtk via
+  # pkg_check_modules(REQUIRED) -- which fails configure even when only
+  # the non-WebKit target is wanted.
+  PKGS="gtk+-3.0 libxml-2.0 x11 xext"
+  "$CC" $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+    -DDATADIR_FALLBACK='"/usr/share/twaero"' \
+    $(pkg-config --cflags $PKGS) -Isrc \
+    -o twaero src/*.c \
+    $LDFLAGS $(pkg-config --static --libs $PKGS) -lm
+  ls -l twaero
+package: |
+  cd twaero
+  # The real binary goes to twaero-bin; /usr/bin/twaero is the launcher
+  # that sets GDK_GL=disable (see files/twaero.sh -- without it epoxy
+  # exit()s on the missing libGL).
+  install -Dm755 twaero "$PKGDIR/usr/bin/twaero-bin"
+  install -Dm755 "$PKGFILES/twaero.sh" "$PKGDIR/usr/bin/twaero"
+  # GSettings schema cache, built on first boot: the cross build cannot
+  # run the target's glib-compile-schemas, and GTK aborts on a missing
+  # schema.
+  install -Dm755 "$PKGFILES/15-gschemas.sh" "$PKGDIR/etc/rc.local.d/15-gschemas.sh"
+  # assets/ is the shell's own art plus the .wgt packages it offers in
+  # the widget picker; the shell looks here via DATADIR_FALLBACK.
+  mkdir -p "$PKGDIR/usr/share/twaero"
+  cp -r assets/. "$PKGDIR/usr/share/twaero/"
+size_budget_kb: 40960
