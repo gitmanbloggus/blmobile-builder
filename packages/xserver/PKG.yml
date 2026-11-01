@@ -1,6 +1,6 @@
 name: xserver
 version: 1.12.4
-release: 3
+release: 4
 desc: Xorg server + KDrive Xfbdev, 1.12 era (matches xf86-video-msm; no GL/DRI; SDK for DDX)
 license: MIT
 arch: [armv4t, armv5te, armv6]

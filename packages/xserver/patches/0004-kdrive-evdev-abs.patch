@@ -1,0 +1,85 @@
+kdrive evdev never handled absolute axes: EvdevPtrMotion only ErrorF()'d
+the EV_ABS values and never enqueued a pointer event, so a touchscreen
+produced log spam and a motionless cursor. EvdevPtrBtn also range-tested
+BTN_MOUSE..BTN_JOYSTICK, which excludes BTN_TOUCH (0x14a), so taps were
+dropped too. Scale the device range (absinfo[], already read via
+EVIOCGABS in EvdevPtrEnable) onto the screen and enqueue an absolute
+motion; map BTN_TOUCH to button 1. The trout synaptics_i2c_rmi driver
+reports BTN_TOUCH with value 255 rather than 1, hence the non-zero test.
+--- a/hw/kdrive/linux/evdev.c
++++ b/hw/kdrive/linux/evdev.c
+@@ -65,6 +65,19 @@
+ {
+     int flags = KD_MOUSE_DELTA | pi->buttonState;
+ 
++    /* Touchscreens report BTN_TOUCH (0x14a), which falls outside the
++     * BTN_MOUSE..BTN_JOYSTICK range tested below, so upstream dropped
++     * taps entirely. Map it to button 1. The trout synaptics driver
++     * reports value 255 (not 1) on press, so test for non-zero. */
++    if (ev->code == BTN_TOUCH) {
++        if (ev->value)
++            flags |= KD_BUTTON_1;
++        else
++            flags &= ~KD_BUTTON_1;
++        KdEnqueuePointerEvent(pi, flags, 0, 0, 0);
++        return;
++    }
++
+     if (ev->code >= BTN_MOUSE && ev->code < BTN_JOYSTICK) {
+         switch (ev->code) {
+         case BTN_LEFT:
+@@ -116,19 +129,42 @@
+             }
+             break;
+         }
+-    for (i = 0; i < ke->max_abs; i++)
+-        if (ke->abs[i] != ke->prevabs[i]) {
+-            int a;
+-
+-            ErrorF("abs");
+-            for (a = 0; a <= ke->max_abs; a++) {
+-                if (ISBITSET(ke->absbits, a))
+-                    ErrorF(" %d=%d", a, ke->abs[a]);
+-                ke->prevabs[a] = ke->abs[a];
+-            }
+-            ErrorF("\n");
+-            break;
++    /* Absolute axes: scale the device range onto the screen and enqueue
++     * an absolute motion. Upstream 1.12 only ErrorF()'d these values, so
++     * any absolute device (a touchscreen) produced log spam and no
++     * pointer movement whatsoever. absinfo[] is already filled in via
++     * EVIOCGABS in EvdevPtrEnable, so the ranges are available here. */
++    if (ISBITSET(ke->absbits, ABS_X) && ISBITSET(ke->absbits, ABS_Y) &&
++        (ke->abs[ABS_X] != ke->prevabs[ABS_X] ||
++         ke->abs[ABS_Y] != ke->prevabs[ABS_Y])) {
++        const struct input_absinfo *ix = &ke->absinfo[ABS_X];
++        const struct input_absinfo *iy = &ke->absinfo[ABS_Y];
++        int rx = ix->maximum - ix->minimum;
++        int ry = iy->maximum - iy->minimum;
++        int w = screenInfo.screens[0]->width;
++        int h = screenInfo.screens[0]->height;
++
++        if (rx > 0 && ry > 0 && w > 0 && h > 0) {
++            int ax = ke->abs[ABS_X];
++            int ay = ke->abs[ABS_Y];
++
++            if (ax < ix->minimum)
++                ax = ix->minimum;
++            if (ax > ix->maximum)
++                ax = ix->maximum;
++            if (ay < iy->minimum)
++                ay = iy->minimum;
++            if (ay > iy->maximum)
++                ay = iy->maximum;
++
++            ke->prevabs[ABS_X] = ke->abs[ABS_X];
++            ke->prevabs[ABS_Y] = ke->abs[ABS_Y];
++
++            KdEnqueuePointerEvent(pi, flags & ~KD_MOUSE_DELTA,
++                                  (ax - ix->minimum) * (w - 1) / rx,
++                                  (ay - iy->minimum) * (h - 1) / ry, 0);
+         }
++    }
+ 
+     if (ev->code == REL_WHEEL) {
+         for (i = 0; i < abs(ev->value); i++) {
