@@ -74,6 +74,12 @@ mkdir -p "$work" "$tarm" "$overlay/usr/include" "$overlay/usr/lib"
 # Deps merge their staging here (rootfs layout: headers under usr/include,
 # libs under usr/lib); consumers pick it up automatically.
 CFLAGS="$CFLAGS -I$overlay/usr/include"
+# autoconf's AC_CHECK_HEADER preprocesses with "$CPP $CPPFLAGS" and never
+# consults CFLAGS, so an overlay -I in CFLAGS alone leaves header checks
+# blind: the matching lib link-test passes (LDFLAGS is set) and the header
+# test then fails, which is how a dep that IS installed looks missing.
+# gdk-pixbuf's jpeg check failed exactly this way.
+CPPFLAGS="${CPPFLAGS:-} -I$overlay/usr/include"
 LDFLAGS="${LDFLAGS:-} -L$overlay/usr/lib"
 # Hermetic pkg-config: .pc files carry prefix=/usr (DESTDIR installs);
 # SYSROOT_DIR rewrites them to the overlay. LIBDIR *replaces* pkg-config's
@@ -85,7 +91,7 @@ export PKG_CONFIG_SYSROOT_DIR="$overlay"
 # System dirs first (after our host tools): third-party shims in PATH
 # (e.g. a broken linuxbrew ld shadowing /usr/bin/ld) must never win.
 export PATH="$root/toolchain/host/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
-export CC CFLAGS LDFLAGS OVERLAY="$overlay"
+export CC CFLAGS CPPFLAGS LDFLAGS OVERLAY="$overlay"
 export BLROOT="$root"
 
 # dependency-first ordering: expand transitive depends, topo-sort.
@@ -134,9 +140,10 @@ build_one() {
 	rm -rf "$pw"; mkdir -p "$pw/stage" "$pw/src"
 	export PKGFILES="$root/packages/$p/files"
 	save_cc="$CC"; save_cflags="$CFLAGS"; save_ldflags="$LDFLAGS"
+	save_cppflags="$CPPFLAGS"
 	save_pcp="$PKG_CONFIG_PATH"; save_pcs="$PKG_CONFIG_SYSROOT_DIR"; save_pcl="$PKG_CONFIG_LIBDIR"
 	if [ "$ishost" = "true" ]; then
-		CC="cc"; CFLAGS="-O2"; LDFLAGS=""; export CC CFLAGS LDFLAGS
+		CC="cc"; CFLAGS="-O2"; CPPFLAGS=""; LDFLAGS=""; export CC CFLAGS CPPFLAGS LDFLAGS
 		# host builds must not see the cross pkg-config sysroot
 		unset PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR PKG_CONFIG_LIBDIR
 		export PKGDIR="$root/toolchain/host" SRC="$pw/src"
@@ -144,7 +151,7 @@ build_one() {
 		export PKGDIR="$pw/stage" SRC="$pw/src"
 	fi
 
-	# source: URL | local (files/) | toolchain (sysroot)
+	# source: URL | git+URL (with rev:) | local (files/) | toolchain (sysroot)
 	src="$(pkg_get source "$yml")"
 	case "$src" in
 		http*|ftp*)
@@ -163,6 +170,25 @@ build_one() {
 				# plain file source (e.g. ca-certificates): stage as-is
 				cp "$pw/upstream.tar" "$pw/src/upstream"
 			fi
+			;;
+		git+*)
+			# Pinned git checkout, for first-party repos that publish no
+			# release tarball. GitHub's /archive/ and codeload endpoints are
+			# not reachable from every network (they 404 here while release
+			# assets fetch fine), so a tarball URL is not an option for those.
+			# rev: is required and must be a full commit sha -- a branch name
+			# would make the build unreproducible, which is the whole point of
+			# the sha256 pins everywhere else.
+			url="${src#git+}"
+			rev="$(pkg_get rev "$yml")"
+			case "$rev" in
+				????????????????????????????????????????) : ;;
+				*) echo "build.sh: $p git source needs rev: <40-char sha>" >&2; return 1 ;;
+			esac
+			git clone -q "$url" "$pw/gitsrc" || { echo "build.sh: clone failed $url" >&2; return 1; }
+			git -C "$pw/gitsrc" checkout -q "$rev" || { echo "build.sh: rev $rev not in $url" >&2; return 1; }
+			(cd "$pw/gitsrc" && tar -cf - --exclude=.git .) | tar -xf - -C "$pw/src" || return 1
+			rm -rf "$pw/gitsrc"
 			;;
 		local) cp -r "$root/packages/$p/files/." "$pw/src/" ;;
 		toolchain) : ;;
@@ -195,8 +221,9 @@ build_one() {
 	(cd "$pw/src" && sh "$pw/run-build.sh") || return 1
 	(cd "$pw/src" && sh "$pw/run-package.sh") || return 1
 	CC="$save_cc"; CFLAGS="$save_cflags"; LDFLAGS="$save_ldflags"
+	CPPFLAGS="$save_cppflags"
 	PKG_CONFIG_PATH="$save_pcp"; PKG_CONFIG_SYSROOT_DIR="$save_pcs"; PKG_CONFIG_LIBDIR="$save_pcl"
-	export CC CFLAGS LDFLAGS PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR PKG_CONFIG_LIBDIR
+	export CC CFLAGS CPPFLAGS LDFLAGS PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR PKG_CONFIG_LIBDIR
 	if [ "$ishost" != "true" ] && [ -z "$(ls -A "$pw/stage" 2>/dev/null)" ]; then
 		echo "build.sh: $p staged nothing — refusing to pack" >&2; return 1
 	fi
@@ -230,8 +257,14 @@ build_one() {
 	# symlinks (busybox applets, mkfs.extN). Regenerate from staging.
 	(cd "$pw/stage" && find . \( -type f -o -type l \) -print | grep -v '^\./files$' | sort > "$tarm/$name/files")
 	echo "-- packed $name $bpmver"
-	# merge staging into the shared overlay for dependents
-	cp -r "$pw/stage/." "$overlay/"
+	# merge staging into the shared overlay for dependents.
+	# --remove-destination: several packages install static libs read-only
+	# (e2fsprogs ships its .a files mode 444), and plain cp does not unlink
+	# an existing target first, so re-copying one into an already-populated
+	# overlay fails with EACCES. That failure propagates to fail=1 and
+	# silently skips the indexer at the end of the run, so every package in
+	# the batch builds correctly and none of them get published.
+	cp -r --remove-destination "$pw/stage/." "$overlay/"
 }
 
 fail=0

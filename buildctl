@@ -57,6 +57,10 @@ share_kernel() {
 	[ -n "$VARIANT" ] || return 0
 	if [ ! -f "$OUT/zImage" ] && [ -f "$ROOT/out/$BOARD/zImage" ]; then
 		echo "buildctl: sharing $BOARD kernel with $BOARD/$VARIANT"
+		# first build of a variant: $OUT does not exist yet, and cp into a
+		# missing directory lands as a FILE named out/<board>-<variant>,
+		# which then breaks every later step with "Not a directory".
+		mkdir -p "$OUT"
 		cp "$ROOT/out/$BOARD/zImage" "$OUT/"
 		[ -d "$ROOT/out/$BOARD/modinst" ] && cp -r "$ROOT/out/$BOARD/modinst" "$OUT/" || true
 	fi
