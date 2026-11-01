@@ -1,0 +1,18 @@
+--- a/arch/arm/mach-msm/clock.c
++++ b/arch/arm/mach-msm/clock.c
+@@ -44,9 +44,14 @@
+ static inline int pc_clk_enable(unsigned id)
+ {
++	int rc;
+ 	/* gross hack to set axi clk rate when turning on uartdm clock */
+ 	if (id == UART1DM_CLK && axi_clk)
+ 		clk_set_rate_locked(axi_clk, 128000000);
+-	return msm_proc_comm(PCOM_CLKCTL_RPC_ENABLE, &id, NULL);
++	rc = msm_proc_comm(PCOM_CLKCTL_RPC_ENABLE, &id, NULL);
++	/* TEMP DEBUG (GPU hunt): log the modem's answer per clock. */
++	if (rc != 0 || id == 8 || id == 12)
++		printk(KERN_INFO "pc_clk_enable: id=%u -> %d\n", id, rc);
++	return rc;
+ }
+ 
+ static inline void pc_clk_disable(unsigned id)

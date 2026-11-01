@@ -1,0 +1,9 @@
+name: clk-rpc-log
+type: patch-series
+kernels: [2.6.32]
+boards: [htc-dream]
+config: ""
+build: {}
+ram_cost_kb: 0
+provenance: temporary GPU-hunt instrumentation (remove before release builds)
+note: Logs msm_proc_comm answers for clock enables (all failures + GRP id 8 + IMEM id 12 always). Answers whether the modem refuses the graphics clocks.

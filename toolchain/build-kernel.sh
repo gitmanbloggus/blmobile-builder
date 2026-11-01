@@ -35,6 +35,11 @@ refget() { # <key> -> value
 		cur == id && index($0, "    " k ": ") == 1 { print substr($0, length(k) + 7); exit }
 	' "$root/toolchain/kernel-refs.yml"
 }
+# fragment may live on the ref entry (device.yml key wins when present).
+if [ -z "$frag" ]; then
+	frag="$(refget fragment)"
+	[ -n "$frag" ] && echo "-- fragment from ref: $frag"
+fi
 
 # Prebuilt kernel images (kind: prebuilt): no source tree, no
 # compilation, no drv patches. SHA-verify the vendored files, stage
@@ -102,7 +107,7 @@ if [ -n "$frag" ] && [ -f "$root/$frag" ]; then
 	while IFS= read -r line; do
 		case "$line" in \#*|"") continue ;; esac
 		case "$line" in
-			CONFIG_*=y|CONFIG_*=m) kset "$src/.config" "${line%%=*}" "${line#*=}" ;;
+			CONFIG_*=y|CONFIG_*=m|CONFIG_*=0x*|CONFIG_*=[0-9]*) kset "$src/.config" "${line%%=*}" "${line#*=}" ;;
 			CONFIG_*='"'*'"')      kset "$src/.config" "${line%%=*}" "${line#*=}" ;;
 		esac
 	done < "$root/$frag"
@@ -111,14 +116,22 @@ if [ -n "$frag" ] && [ -f "$root/$frag" ]; then
 		| while read -r key; do [ -n "$key" ] && kset "$src/.config" "$key" n || true; done || true
 fi
 
-# drv patches scoped to this board (boards: ["*"] or [board, ...]).
+# drv patches scoped to this board (boards: ["*"] or [board, ...]) and
+# kernel version (kernels: [2.6.29] etc; empty/missing = all versions).
 # Idempotent: skip patches already applied (verified via reverse dry-run).
+kver="$(awk '/^VERSION =/ {v=$3} /^PATCHLEVEL =/ {p=$3} /^SUBLEVEL =/ {s=$3} END {print v"."p"."s}' "$src/Makefile")"
 for d in "$root"/drv/*/*/DRV.yml; do
 	[ -f "$d" ] || continue
 	boards="$(sed -n 's/^boards: //p' "$d" | head -n1)"
 	case "$boards" in
 		*'"*"'*|*"$board"*) : ;;
 		*) continue ;;
+	esac
+	kerns="$(sed -n 's/^kernels: //p' "$d" | head -n1)"
+	case "$kerns" in
+		""|*"*"*) : ;;
+		*"$kver"*) : ;;
+		*) echo "-- skip $d (kernels $kerns vs tree $kver)"; continue ;;
 	esac
 	ddir="$(dirname "$d")"
 	for p in "$ddir"/patches/*.patch; do

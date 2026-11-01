@@ -51,6 +51,8 @@ if [ -n "$board" ] && [ -f "$root/board/$board/device.yml" ]; then
 	kref_id="$(sed -n 's/^  ref: //p' "$root/board/$board/device.yml" | head -n1)"
 fi
 case "$kref_id" in
+	trout-2.6.32-shr) kcross="$root/toolchain/prefix/gcc-4.8.5-nolibc-arm/gcc-4.8.5-nolibc/arm-linux-gnueabi/bin/arm-linux-gnueabi-"
+		[ -x "${kcross}gcc" ] || echo "env.sh: WARNING: SHR kernel toolchain missing (run toolchain/fetch.sh --toolchains)" >&2 ;;
 	trout-*) kcross="$root/toolchain/prefix/gcc-4.3.1-arm-eabi/bin/arm-eabi-"
 		[ -x "${kcross}gcc" ] || echo "env.sh: WARNING: trout kernel toolchain missing" >&2 ;;
 esac

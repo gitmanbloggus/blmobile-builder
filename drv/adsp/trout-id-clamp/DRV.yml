@@ -1,0 +1,9 @@
+name: trout-id-clamp
+type: patch-series
+kernels: [2.6.32]
+boards: [htc-dream]
+config: ""
+build: {}
+ram_cost_kb: 0
+provenance: htcdreamfulldriverdecomp kernel/shr-linux-htcdream (ADSP OOB audit; clamped after SLAB scribbler hunt, harmless — lookup path already returns NULL for oversized ids)
+note: Bounds-check id_to_module[mod->id] (DSP-supplied id over RPC, array sized max_module_id+1). Unchecked 4-byte store past the array tail corrupts adjacent heap on radios reporting oversized module ids.

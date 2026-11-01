@@ -1,0 +1,621 @@
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -287,5 +287,6 @@
+ source "drivers/misc/c2port/Kconfig"
+ source "drivers/misc/eeprom/Kconfig"
+ source "drivers/misc/cb710/Kconfig"
++source "drivers/misc/adreno130/Kconfig"
+ 
+ endif # MISC_DEVICES
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -13,6 +13,7 @@
+ obj-$(CONFIG_TIFM_7XX1)       	+= tifm_7xx1.o
+ obj-$(CONFIG_PHANTOM)		+= phantom.o
+ obj-$(CONFIG_ANDROID_PMEM)	+= pmem.o
++obj-$(CONFIG_MSM_ADRENO130)	+= adreno130/
+ obj-$(CONFIG_SGI_IOC4)		+= ioc4.o
+ obj-$(CONFIG_ENCLOSURE_SERVICES) += enclosure.o
+ obj-$(CONFIG_KERNEL_DEBUGGER_CORE)	+= kernel_debugger.o
+--- /dev/null
++++ b/drivers/misc/adreno130/Kconfig
+@@ -0,0 +1,8 @@
++config MSM_ADRENO130
++	tristate "MSM Adreno 130 GPU compat (Donut hw3d ABI)"
++	depends on ARCH_MSM && MISC_DEVICES
++	help
++	  Out-of-Android compat driver for the Adreno 130 (MSM72xx):
++	  presents the Donut-observed ABI (/dev/hw3d + pmem_gpu0/1,
++	  ioctls 08/09/0A, IRQ 20) to the reconstructed libhgl stack.
++	  Module params override phys bases for AMSS variants.
+--- /dev/null
++++ b/drivers/misc/adreno130/Makefile
+@@ -0,0 +1,1 @@
++obj-$(CONFIG_MSM_ADRENO130)	+= adreno130.o
+--- /dev/null
++++ b/drivers/misc/adreno130/adreno130.c
+@@ -0,0 +1,584 @@
++/* kernel/adreno130/adreno130.c
++ *
++ * Adreno 130 (Trout/Dream) Donut-ABI compat module for the SHR 2.6.32.9
++ * tree (kernel/shr-linux-htcdream, CONFIG_MSM_HW3D=n, CONFIG_ANDROID_PMEM=y).
++ *
++ * Implements the Donut-observed ABI (gpu/reconstructed/include/linux/
++ * msm_hw3d.h Section A): a single pmem-style `hw3d` misc node plus
++ * `pmem_gpu0`/`pmem_gpu1` pool nodes, ioctls 08/09/0A, IRQ 20, regs
++ * 0xA0000000/1MiB. Out-of-tree only; never edit the SHR tree.
++ *
++ * Deliberate deviations from the Donut 2.6.29 image (all documented):
++ * - hw3d regs window is a plain misc device with its own mmap, NOT a
++ *   pmem_setup() arena. Rationale: this tree's pmem_setup() has no
++ *   EXPORT_SYMBOL (drivers/misc/pmem.c exports nothing; Module.symvers
++ *   carries no pmem symbols), so an out-of-tree .ko cannot link it.
++ *   The regs window needs no allocator anyway: userspace mmaps it whole
++ *   at offset 0 and passes the virt address back via ioctl 09.
++ * - pmem_gpu0/1 are likewise plain misc devices emulating the pmem
++ *   subset Donut userspace actually uses (open, mmap whole region at
++ *   offset 0, PMEM_GET_PHYS). Full sub-allocator ioctls (PMEM_MAP/
++ *   UNMAP/ALLOCATE/...) return -ENOTTY; hw3d_client.c never issues them.
++ * - hw3d takes MISC_DYNAMIC_MINOR: Donut's 10:0 is owned by the in-tree
++ *   `pmem` device on this tree. The pools request Donut's 10:3/10:4 and
++ *   fall back to dynamic minors on -EBUSY (see README minor plan).
++ *   Userspace opens by /dev path, so the hw3d minor is irrelevant.
++ *
++ * Logic reference for the IRQ/waitqueue discipline:
++ * gpu/linux-blobs/hw3d.c (hw3d_irq_handler, hw3d_wait_for_interrupt).
++ * NOT ported: master/client split, GET_REGIONS, WAIT_FOR_REVOKE, revoke
++ * timers, early-suspend (Donut libhgl never calls WAIT_FOR_REVOKE;
++ * release goes through gpu_release_callback).
++ *
++ * Timestamp (regs+0x260) and RBBM (regs+0x140) registers are real GPU
++ * hardware: this module only passes the MMIO window through via mmap.
++ * Completion IRQs come from real silicon; grp enable/status/clear
++ * (regs+0x200/0x204) are userspace MMIO, not module ioctls.
++ *
++ * This software is licensed under the terms of the GNU General Public
++ * License version 2.
++ */
++
++#include <linux/module.h>
++#include <linux/miscdevice.h>
++#include <linux/fs.h>
++#include <linux/mm.h>
++#include <linux/io.h>
++#include <linux/interrupt.h>
++#include <linux/wait.h>
++#include <linux/spinlock.h>
++#include <linux/mutex.h>
++#include <linux/clk.h>
++#include <linux/uaccess.h>
++#include <linux/ioctl.h>
++#include <linux/sched.h>
++
++/* --- Donut-observed ABI (Section A numbers, encoded locally) ---
++ * _IOW('p', 9, u32) == 0x40047009 etc. Do NOT include the tree's
++ * linux/msm_hw3d.h: it carries legacy 'h'-magic numbers for a
++ * different driver. Verified: 'p' == 0x70, size(u32) == 4. */
++#define A130_IOCTL_REGISTER		_IOW('p', 9, __u32)	/* 0x40047009 */
++#define A130_IOCTL_UNREGISTER		_IOW('p', 8, __u32)	/* 0x40047008 */
++#define A130_IOCTL_WAIT_FOR_INTERRUPT	_IOW('p', 10, __u32)	/* 0x4004700A */
++#define A130_PMEM_GET_PHYS		_IOW('p', 1, __u32)	/* 0x40047001 */
++
++/* Board defaults from
++ * arch/arm/mach-msm/board-trout.h (MSM_PMEM_GPU0_BASE/SIZE;
++ * MSM_PMEM_GPU1_BASE = MSM_RAM_CONSOLE_BASE - MSM_PMEM_GPU1_SIZE
++ * = 0x16D00000 - 0x800000 = 0x16500000, the AMSS 6225 default map).
++ * Module params so AMSS variants do not need recompiles. */
++static unsigned long regs_phys = 0xA0000000UL;
++static unsigned long regs_size = 0x100000UL;
++static unsigned long gpu0_base = 0x00000000UL;
++static unsigned long gpu0_size = 0x00700000UL;
++static unsigned long gpu1_base = 0x16500000UL;
++static unsigned long gpu1_size = 0x00800000UL;
++static int hw3d_irq = 20;	/* INT_GRAPHICS, mach/irqs.h:45,109 */
++static int gpu0_minor = 3;	/* Donut pmem_gpu0 10:3; dynamic on -EBUSY */
++static int gpu1_minor = 4;	/* Donut pmem_gpu1 10:4; dynamic on -EBUSY */
++static int pool_cached = 0;	/* set 1 to map pools cached (needs O_SYNC
++				 * discipline in userspace); default
++				 * noncached, always safe */
++
++module_param(regs_phys, ulong, 0444);
++module_param(regs_size, ulong, 0444);
++module_param(gpu0_base, ulong, 0444);
++module_param(gpu0_size, ulong, 0444);
++module_param(gpu1_base, ulong, 0444);
++module_param(gpu1_size, ulong, 0444);
++module_param(hw3d_irq, int, 0444);
++module_param(gpu0_minor, int, 0444);
++module_param(gpu1_minor, int, 0444);
++module_param(pool_cached, int, 0444);
++MODULE_PARM_DESC(regs_phys, "hw3d register window phys base (def 0xA0000000)");
++MODULE_PARM_DESC(regs_size, "hw3d register window size (def 0x100000)");
++MODULE_PARM_DESC(gpu0_base, "pmem_gpu0 (SMI) phys base (def 0x00000000)");
++MODULE_PARM_DESC(gpu0_size, "pmem_gpu0 (SMI) size (def 0x700000)");
++MODULE_PARM_DESC(gpu1_base, "pmem_gpu1 (EBI) phys base (def 0x16500000)");
++MODULE_PARM_DESC(gpu1_size, "pmem_gpu1 (EBI) size (def 0x800000)");
++MODULE_PARM_DESC(hw3d_irq, "hw3d IRQ number (def 20 INT_GRAPHICS)");
++MODULE_PARM_DESC(gpu0_minor, "requested pmem_gpu0 misc minor (def 3)");
++MODULE_PARM_DESC(gpu1_minor, "requested pmem_gpu1 misc minor (def 4)");
++
++/* Whole-region phys query reply, matching in-tree PMEM_GET_PHYS
++ * semantics (struct pmem_region { offset=phys, len=size }, 8 bytes).
++ * Donut userspace passes a u32[3] and consumes only [0]; the 8-byte
++ * copy into its 12-byte buffer is safe. */
++struct a130_pmem_region {
++	__u32 offset;
++	__u32 len;
++};
++
++struct a130_info {
++	spinlock_t lock;	/* guards irq_pending/irq_en */
++	wait_queue_head_t irq_wq;
++	int irq_pending;
++	int irq_en;
++	int irq;
++
++	struct clk *grp_clk;
++	struct clk *imem_clk;
++
++	struct mutex open_lock;	/* guards open_cnt/clocks_on */
++	int open_cnt;
++	int clocks_on;
++};
++static struct a130_info a130;
++
++/* Per-open state: recorded regs mapping (ioctl 09/08) + close wakeup. */
++struct a130_file {
++	__u32 regs_virt;
++	int closing;
++};
++
++static void a130_locked_irq_disable(void)
++{
++	if (a130.irq_en) {
++		disable_irq_nosync(a130.irq);
++		a130.irq_en = 0;
++	}
++}
++
++static void a130_locked_irq_enable(void)
++{
++	if (!a130.irq_en) {
++		enable_irq(a130.irq);
++		a130.irq_en = 1;
++	}
++}
++
++static void a130_irq_disable(void)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&a130.lock, flags);
++	a130_locked_irq_disable();
++	spin_unlock_irqrestore(&a130.lock, flags);
++}
++
++/* Mirrors linux-blobs/hw3d.c hw3d_irq_handler: disable + pending + wake. */
++static irqreturn_t a130_irq_handler(int irq, void *data)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&a130.lock, flags);
++	a130_locked_irq_disable();
++	a130.irq_pending = 1;
++	spin_unlock_irqrestore(&a130.lock, flags);
++
++	wake_up(&a130.irq_wq);
++
++	return IRQ_HANDLED;
++}
++
++/* Mirrors hw3d_wait_for_interrupt minus master/revoke (Donut has neither):
++ * enable-before-sleep, disable-after-wake, -EPIPE on close, -ERESTARTSYS
++ * on signal. The driver never touches the GPU status bit at regs+0x204;
++ * userspace clears it itself via grp_clear_interrupt(). */
++static long a130_wait_for_interrupt(struct a130_file *fp)
++{
++	unsigned long flags;
++	int ret;
++
++	for (;;) {
++		spin_lock_irqsave(&a130.lock, flags);
++		if (a130.irq_pending) {
++			a130.irq_pending = 0;
++			spin_unlock_irqrestore(&a130.lock, flags);
++			return 0;
++		}
++		if (fp->closing) {
++			spin_unlock_irqrestore(&a130.lock, flags);
++			return -EPIPE;
++		}
++		a130_locked_irq_enable();
++		spin_unlock_irqrestore(&a130.lock, flags);
++
++		ret = wait_event_interruptible(a130.irq_wq,
++					       a130.irq_pending || fp->closing);
++		/* always make sure the irq gets disabled */
++		if (ret == 0 && !a130.irq_pending)
++			ret = -EPIPE;
++		if (ret < 0) {
++			a130_irq_disable();
++			return ret;
++		}
++	}
++
++	return 0;
++}
++
++/* Module-safe remap: io_remap_pfn_range() on this tree routes to
++ * arch_io_remap_pfn_range() (mach-msm/memory.c), which is built-in but
++ * NOT exported, so a .ko cannot link it. Replicate its exact behavior
++ * here: remap_pfn_range() (EXPORT_SYMBOL) plus pgprot_device() for the
++ * 0x88000000-0xD0000000 device window (covers the 0xA0000000 regs). */
++static int a130_remap(struct vm_area_struct *vma, unsigned long phys,
++		      unsigned long size, pgprot_t prot)
++{
++	if (phys >= 0x88000000UL && phys < 0xD0000000UL)
++		prot = pgprot_device(prot);
++	return remap_pfn_range(vma, vma->vm_start, phys >> PAGE_SHIFT,
++			       size, prot);
++}
++
++static int a130_open(struct inode *inode, struct file *file)
++{
++	struct a130_file *fp;
++
++	fp = kzalloc(sizeof(*fp), GFP_KERNEL);
++	if (!fp)
++		return -ENOMEM;
++	file->private_data = fp;
++
++	/* First client powers the register window (clocks off =>
++	 * reads return 0/0xFFFFFFFF, the "dead GPU" signature). */
++	mutex_lock(&a130.open_lock);
++	if (a130.open_cnt == 0) {
++		clk_enable(a130.imem_clk);
++		clk_enable(a130.grp_clk);
++		a130.clocks_on = 1;
++	}
++	a130.open_cnt++;
++	mutex_unlock(&a130.open_lock);
++
++	return 0;
++}
++
++/* Mirrors hw3d_flush: wake any waiter blocked on another fd of this
++ * node so a close unblocks WAIT with -EPIPE (revoke-on-release). */
++static int a130_flush(struct file *file, fl_owner_t id)
++{
++	struct a130_file *fp = file->private_data;
++
++	if (fp) {
++		fp->closing = 1;
++		wake_up(&a130.irq_wq);
++	}
++	return 0;
++}
++
++static int a130_release(struct inode *inode, struct file *file)
++{
++	struct a130_file *fp = file->private_data;
++
++	file->private_data = NULL;
++	if (fp) {
++		fp->closing = 1;
++		wake_up(&a130.irq_wq);
++		kfree(fp);
++	}
++
++	mutex_lock(&a130.open_lock);
++	if (a130.open_cnt > 0)
++		a130.open_cnt--;
++	if (a130.open_cnt == 0 && a130.clocks_on) {
++		clk_disable(a130.grp_clk);
++		clk_disable(a130.imem_clk);
++		a130.clocks_on = 0;
++	}
++	mutex_unlock(&a130.open_lock);
++
++	return 0;
++}
++
++static int a130_mmap(struct file *file, struct vm_area_struct *vma)
++{
++	unsigned long vma_size = vma->vm_end - vma->vm_start;
++
++	/* Donut userspace mmaps the whole window at offset 0; enforce it
++	 * the way pmem_mmap() enforces offset-zero. */
++	if (vma->vm_pgoff != 0) {
++		pr_err("adreno130: hw3d mmap requires offset 0\n");
++		return -EINVAL;
++	}
++	if (vma_size == 0 || vma_size > regs_size ||
++	    (vma_size & ~PAGE_MASK)) {
++		pr_err("adreno130: hw3d mmap size %lu exceeds 0x%lx\n",
++		       vma_size, regs_size);
++		return -EINVAL;
++	}
++
++#ifdef pgprot_noncached
++	vma->vm_page_prot = pgprot_noncached(vma->vm_page_prot);
++#endif
++	if (a130_remap(vma, regs_phys, vma_size, vma->vm_page_prot)) {
++		pr_err("adreno130: hw3d regs remap failed\n");
++		return -EAGAIN;
++	}
++	return 0;
++}
++
++static long a130_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct a130_file *fp = file->private_data;
++	__u32 regs_virt;
++
++	if (!fp)
++		return -EINVAL;
++
++	switch (cmd) {
++	case A130_IOCTL_REGISTER:	/* 0x40047009: record regs mapping */
++		if (copy_from_user(&regs_virt, (void __user *)arg,
++				   sizeof(regs_virt)))
++			return -EFAULT;
++		fp->regs_virt = regs_virt;
++		break;
++
++	case A130_IOCTL_UNREGISTER:	/* 0x40047008: drop regs mapping */
++		fp->regs_virt = 0;
++		break;
++
++	case A130_IOCTL_WAIT_FOR_INTERRUPT: /* 0x4004700A: blocking IRQ wait */
++		return a130_wait_for_interrupt(fp);
++
++	default:
++		return -EINVAL;
++	}
++
++	return 0;
++}
++
++static const struct file_operations a130_fops = {
++	.owner		= THIS_MODULE,
++	.open		= a130_open,
++	.flush		= a130_flush,
++	.release	= a130_release,
++	.mmap		= a130_mmap,
++	.unlocked_ioctl	= a130_ioctl,
++};
++
++static struct miscdevice a130_misc = {
++	.minor	= MISC_DYNAMIC_MINOR,	/* 10:0 taken by in-tree pmem */
++	.name	= "hw3d",
++	.fops	= &a130_fops,
++};
++
++/* --- pmem_gpu0/1 pool nodes: pmem-subset emulation -------------------
++ * pmem_setup() is not exported to modules in this tree, so the pools
++ * are plain misc devices implementing exactly what Donut userspace
++ * uses: whole-region mmap at offset 0 + PMEM_GET_PHYS. */
++
++struct a130_pool {
++	struct miscdevice dev;
++	unsigned long base;
++	unsigned long size;
++};
++
++static int a130_pool_mmap(struct file *file, struct vm_area_struct *vma)
++{
++	struct a130_pool *pool =
++		container_of(file->private_data, struct a130_pool, dev);
++	unsigned long vma_size = vma->vm_end - vma->vm_start;
++
++	if (vma->vm_pgoff != 0) {
++		pr_err("adreno130: %s mmap requires offset 0\n",
++		       pool->dev.name);
++		return -EINVAL;
++	}
++	if (vma_size == 0 || vma_size > pool->size ||
++	    (vma_size & ~PAGE_MASK)) {
++		pr_err("adreno130: %s mmap size %lu exceeds 0x%lx\n",
++		       pool->dev.name, vma_size, pool->size);
++		return -EINVAL;
++	}
++
++	/* Same rule as pmem phys_mem_access_prot(): noncached unless the
++	 * region is configured cached and the fd is not O_SYNC. */
++#ifdef pgprot_noncached
++	if (!pool_cached || (file->f_flags & O_SYNC))
++		vma->vm_page_prot = pgprot_noncached(vma->vm_page_prot);
++#endif
++	if (a130_remap(vma, pool->base, vma_size, vma->vm_page_prot)) {
++		pr_err("adreno130: %s remap failed\n", pool->dev.name);
++		return -EAGAIN;
++	}
++	return 0;
++}
++
++static long a130_pool_ioctl(struct file *file, unsigned int cmd,
++			    unsigned long arg)
++{
++	struct a130_pool *pool =
++		container_of(file->private_data, struct a130_pool, dev);
++	struct a130_pmem_region region;
++
++	switch (cmd) {
++	case A130_PMEM_GET_PHYS:	/* 0x40047001, owned by android_pmem */
++		region.offset = pool->base;
++		region.len = pool->size;
++		if (copy_to_user((void __user *)arg, &region, sizeof(region)))
++			return -EFAULT;
++		break;
++
++	default:
++		return -ENOTTY;
++	}
++
++	return 0;
++}
++
++static const struct file_operations a130_pool_fops;
++
++static struct a130_pool a130_gpu0 = {
++	.dev = {
++		.name	= "pmem_gpu0",
++		.fops	= &a130_pool_fops,
++	},
++};
++
++static struct a130_pool a130_gpu1 = {
++	.dev = {
++		.name	= "pmem_gpu1",
++		.fops	= &a130_pool_fops,
++	},
++};
++
++/* Pool open pins the pool pointer for mmap/ioctl: resolve the pool
++ * from the inode's misc minor (misc core leaves private_data NULL). */
++static struct a130_pool *a130_pool_from_inode(struct inode *inode)
++{
++	struct a130_pool *pools[2] = { &a130_gpu0, &a130_gpu1 };
++	int i, minor = iminor(inode);
++
++	for (i = 0; i < 2; i++)
++		if (pools[i]->dev.minor == minor)
++			return pools[i];
++	return NULL;
++}
++
++static int a130_pool_open(struct inode *inode, struct file *file)
++{
++	struct a130_pool *pool = a130_pool_from_inode(inode);
++
++	if (!pool)
++		return -ENODEV;
++	file->private_data = &pool->dev;
++	return nonseekable_open(inode, file);
++}
++
++static const struct file_operations a130_pool_fops = {
++	.owner		= THIS_MODULE,
++	.open		= a130_pool_open,
++	.mmap		= a130_pool_mmap,
++	.unlocked_ioctl	= a130_pool_ioctl,
++};
++
++static int __init a130_register_pool(struct a130_pool *pool,
++				     const char *name, int req_minor,
++				     unsigned long base, unsigned long size)
++{
++	int ret;
++
++	pool->base = base;
++	pool->size = size;
++	pool->dev.minor = req_minor;
++	pool->dev.name = name;
++	pool->dev.fops = &a130_pool_fops;
++
++	ret = misc_register(&pool->dev);
++	if (ret == -EBUSY && req_minor != MISC_DYNAMIC_MINOR) {
++		pr_warning("adreno130: minor 10:%d taken, "
++			   "falling back to dynamic minor for %s\n",
++			   req_minor, name);
++		pool->dev.minor = MISC_DYNAMIC_MINOR;
++		ret = misc_register(&pool->dev);
++	}
++	if (ret) {
++		pr_err("adreno130: cannot register %s (%d)\n", name, ret);
++		return ret;
++	}
++	pr_info("adreno130: /dev/%s at 10:%d (phys 0x%lx, 0x%lx bytes)\n",
++		name, pool->dev.minor, base, size);
++	return 0;
++}
++
++static int __init adreno130_init(void)
++{
++	int ret;
++
++	spin_lock_init(&a130.lock);
++	init_waitqueue_head(&a130.irq_wq);
++	mutex_init(&a130.open_lock);
++	a130.irq = hw3d_irq;
++
++	a130.grp_clk = clk_get(NULL, "grp_clk");
++	if (IS_ERR(a130.grp_clk)) {
++		pr_err("adreno130: cannot get grp_clk\n");
++		ret = PTR_ERR(a130.grp_clk);
++		goto err_no_clk;
++	}
++	a130.imem_clk = clk_get(NULL, "imem_clk");
++	if (IS_ERR(a130.imem_clk)) {
++		pr_err("adreno130: cannot get imem_clk\n");
++		ret = PTR_ERR(a130.imem_clk);
++		goto err_get_imem;
++	}
++
++	/* Pools first, in gpu0/gpu1 order, so the requested fixed minors
++	 * land exactly on Donut's 10:3/10:4 (in-tree pmem/adsp/camera
++	 * hold 10:0/10:1/10:2). */
++	a130_gpu0.dev.fops = &a130_pool_fops;
++	a130_gpu1.dev.fops = &a130_pool_fops;
++	ret = a130_register_pool(&a130_gpu0, "pmem_gpu0", gpu0_minor,
++				 gpu0_base, gpu0_size);
++	if (ret)
++		goto err_pool0;
++	ret = a130_register_pool(&a130_gpu1, "pmem_gpu1", gpu1_minor,
++				 gpu1_base, gpu1_size);
++	if (ret)
++		goto err_pool1;
++
++	ret = misc_register(&a130_misc);
++	if (ret) {
++		pr_err("adreno130: cannot register hw3d (%d)\n", ret);
++		goto err_hw3d;
++	}
++	pr_info("adreno130: /dev/hw3d at 10:%d (regs 0x%lx, 0x%lx bytes)\n",
++		a130_misc.minor, regs_phys, regs_size);
++
++	a130.irq_en = 1;
++	ret = request_irq(a130.irq, a130_irq_handler, IRQF_TRIGGER_HIGH,
++			  "hw3d", &a130);
++	if (ret) {
++		pr_err("adreno130: cannot request irq %d (%d)\n",
++		       a130.irq, ret);
++		goto err_irq;
++	}
++	/* Boot disabled until the first waiter, like Donut + legacy. */
++	a130_irq_disable();
++
++	pr_info("adreno130: Donut-ABI compat loaded (irq %d)\n", a130.irq);
++	return 0;
++
++err_irq:
++	misc_deregister(&a130_misc);
++err_hw3d:
++	misc_deregister(&a130_gpu1.dev);
++err_pool1:
++	misc_deregister(&a130_gpu0.dev);
++err_pool0:
++	clk_put(a130.imem_clk);
++err_get_imem:
++	clk_put(a130.grp_clk);
++err_no_clk:
++	return ret;
++}
++
++static void __exit adreno130_exit(void)
++{
++	free_irq(a130.irq, &a130);
++	misc_deregister(&a130_misc);
++	misc_deregister(&a130_gpu1.dev);
++	misc_deregister(&a130_gpu0.dev);
++	clk_put(a130.imem_clk);
++	clk_put(a130.grp_clk);
++	pr_info("adreno130: unloaded\n");
++}
++
++module_init(adreno130_init);
++module_exit(adreno130_exit);
++
++MODULE_LICENSE("GPL v2");
++MODULE_AUTHOR("htcdreamfulldriverdecomp");
++MODULE_DESCRIPTION("Adreno 130 Donut-ABI (hw3d + pmem_gpu0/1) compat for SHR 2.6.32 trout");

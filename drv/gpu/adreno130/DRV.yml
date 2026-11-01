@@ -1,0 +1,9 @@
+name: adreno130
+type: patch-series
+kernels: [2.6.32]
+boards: [htc-dream]
+config: CONFIG_MSM_ADRENO130=m
+build: {}
+ram_cost_kb: 0
+provenance: htcdreamfulldriverdecomp kernel/adreno130 (Donut-ABI compat module, out-of-tree build verified zero-warning, all symbols resolve)
+note: Adreno 130 GPU compat as an in-tree driver (Donut /dev/hw3d + pmem_gpu0/1, ioctls 08/09/0A, IRQ 20) for the reconstructed libhgl stack. Placed under drivers/misc next to pmem (pmem_setup is not exported, so the module emulates exactly the pmem subset userspace uses). Module params override phys bases for AMSS variants. Validate on device with htcdreamfulldriverdecomp kernel/gpu-abi-check before trusting 3D.

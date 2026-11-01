@@ -16,6 +16,14 @@ kernels:
     origin: http://www.galoula.net/fr/Tutoriels/HTC-DREAM-G1/FTP/Native_Debian/2.6.32_GALOULA-001/zImage
     headers_pkg: none (prebuilt image; no headers to install)
     note: vendored 2.6.32 zImage (1985484 bytes ARM zImage) + matching modules (149 .ko incl. g_ether, msm_wifi). Replaces the 2.6.29 source build, whose framebuffer froze Xorg. No compilation, no drv patches; boot.img keeps the proven trout header contract (same SPL).
+  - id: trout-2.6.32-shr
+    repo: https://github.com/shr-distribution/linux.git
+    branch: htcdream/2.6.32/master
+    tag_or_sha: bf7221ba95f418269dd573c9ff3e7f00452221a1
+    base_defconfig: msm_defconfig
+    fragment: toolchain/configs/trout-shr-2.6.32.config
+    headers_pkg: none (out-of-tree modules build against the tree directly)
+    note: SHR native-Linux trout tree (board-trout*.c, GPU0 7MiB SMI / GPU1 8MiB EBI, AMSS 6225). Hardware-booted via fastboot on Dream hardware: needs trout header contract (kernel 0x10008000, ramdisk 0x11000000, tags 0x10000100, page 2048) + NO mem= override (trout_fixup 101MB keeps PMEM pools above RAM). HEAD carries -mno-unaligned-access boot fix; requires gcc 4.6+ (4.8.5 tested) + the standard timeconst.pl host patch. drv/ applied: adsp id clamp, adreno130 compat module (CONFIG_MSM_ADRENO130=m).
   - id: leo-2.6.32-froyo
     repo: https://github.com/Andproject/kernel_msm
     branch: android-msm-2.6.32-froyo

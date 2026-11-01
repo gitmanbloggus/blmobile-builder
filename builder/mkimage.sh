@@ -131,12 +131,15 @@ if [ "$method" = "sd-boot" ]; then
 elif [ "$method" = "qemu" ]; then
 	qemu_image
 elif grep -q '^CONFIG_BL_BOOT_IMG=y' "$config"; then
-	if [ "$kernel_ref" = "trout-2.6.32-galoula" ]; then
-		trout_bootimg
-	else
+	# Any trout kernel ref uses the trout header contract (header donor
+	# + cmdline + our initramfs); raw zImage or hand-written headers hang
+	# on the SPL. Non-trout boards keep the empty stub below.
+	case "$kernel_ref" in
+	trout-*) trout_bootimg ;;
+	*)
 		echo "-- boot.img -> $out/boot.img (stub: mkbootimg zImage+initramfs)"
-		: > "$out/boot.img"
-	fi
+		: > "$out/boot.img" ;;
+	esac
 fi
 if grep -q '^CONFIG_BL_SD_IMG=y' "$config"; then
 	# Full SD image (p1 FAT32 / p2 ext3 / p3 ext3 rootfs). Needs root

@@ -1,0 +1,15 @@
+--- a/arch/arm/mach-msm/qdsp5/adsp.c
++++ b/arch/arm/mach-msm/qdsp5/adsp.c
+@@ -1143,7 +1143,11 @@
+ #if CONFIG_MSM_AMSS_VERSION >= 6350
+ 		adsp_info.id_to_module[i] = mod;
+ #else
+-		adsp_info.id_to_module[mod->id] = mod;
++		if (mod->id >= max_module_id)
++			printk(KERN_WARNING "adsp: module '%s' id %u >= max %u, skipped\n",
++			       mod->name, mod->id, max_module_id);
++		else
++			adsp_info.id_to_module[mod->id] = mod;
+ #endif
+ 		platform_device_register(&mod->pdev);
+ 	}

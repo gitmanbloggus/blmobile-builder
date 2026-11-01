@@ -32,3 +32,12 @@ toolchains:
     march: armv6
     cflags: "-Os -march=armv6 -msoft-float -marm"
     note: highest tier (ARM11/ARMv6). Preferred for software needing ARMv6+.
+  - name: gcc-4.8.5-nolibc-arm  # htc-dream (trout) SHR 2.6.32 kernel only
+    gcc: "4.8.5"
+    libc: none
+    target: arm-linux-gnueabi
+    march: armv6
+    cflags: "-Os -march=armv6 -mtune=arm1136j-s -msoft-float -marm"
+    source: https://mirrors.edge.kernel.org/pub/tools/crosstool/files/bin/x86_64/4.8.5/x86_64-gcc-4.8.5-nolibc-arm-linux-gnueabi.tar.xz
+    sha256: 081872a01875ebec7f9d5e5938ddcd94baa8e24a773fd2f45fdec755d881f35e
+    note: kernel.org crosstool (x86_64 hosted). Minimum GCC for SHR HEAD's -mno-unaligned-access boot fix (4.6 and earlier reject the flag); era 4.3.1 cannot build this tree.

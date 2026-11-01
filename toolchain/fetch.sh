@@ -65,6 +65,22 @@ if [ "$do_kernels" -eq 1 ]; then
 fi
 
 if [ "$do_tcs" -eq 1 ]; then
+	# SHR trout kernel toolchain: kernel.org crosstool 4.8.5 tarball.
+	td="$root/toolchain/prefix/gcc-4.8.5-nolibc-arm"
+	tc_url="https://mirrors.edge.kernel.org/pub/tools/crosstool/files/bin/x86_64/4.8.5/x86_64-gcc-4.8.5-nolibc-arm-linux-gnueabi.tar.xz"
+	tc_sha="081872a01875ebec7f9d5e5938ddcd94baa8e24a773fd2f45fdec755d881f35e"
+	if [ -x "$td/gcc-4.8.5-nolibc/arm-linux-gnueabi/bin/arm-linux-gnueabi-gcc" ]; then
+		echo "-- gcc-4.8.5-nolibc-arm present"
+	else
+		echo "-- fetching SHR kernel toolchain -> $td"
+		mkdir -p "$td"
+		tmp="$td/toolchain.tar.xz"
+		curl -sL --max-time 600 -o "$tmp" "$tc_url" || { echo "fetch.sh: download failed" >&2; exit 1; }
+		got="$(sha256sum "$tmp" | awk '{print $1}')"
+		[ "$got" = "$tc_sha" ] || { echo "fetch.sh: SHA256 MISMATCH toolchain" >&2; exit 1; }
+		tar -xf "$tmp" -C "$td" && rm -f "$tmp"
+		"$td/gcc-4.8.5-nolibc/arm-linux-gnueabi/bin/arm-linux-gnueabi-gcc" --version | head -n1
+	fi
 	# trout kernel toolchain: AOSP prebuilt donut-release, 32-bit x86 binaries
 	td="$root/toolchain/prefix/gcc-4.3.1-arm-eabi"
 	if [ -x "$td/bin/arm-eabi-gcc" ]; then
