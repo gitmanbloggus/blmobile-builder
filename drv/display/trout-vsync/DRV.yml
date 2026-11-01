@@ -1,0 +1,17 @@
+name: trout-vsync
+type: patch-series
+kernels: [2.6.32]
+boards: [htc-dream]
+config: ""
+build: {}
+ram_cost_kb: 0
+provenance: split out of drv/display/trout-panel (03-fake-vsync.patch) for the 2.6.32 SHR tree
+note: |
+  trout gpio97 vsync fires once after boot then dies; any vsync-gated
+  fullscreen update wedges and sticks the driver in UPDATING (X modeset
+  always). Forces the 60Hz fake-vsync timer by NULLing request_vsync on
+  trout. Symptom without it: "msmfb_pan_display timeout waiting for
+  frame start" in dmesg and X wedging on the first full-screen draw.
+  Lives apart from trout-panel because that series' backlight-probe and
+  dim-default patches are 2.6.29-only and fail against this tree, and
+  build-kernel.sh aborts a whole drv if any one patch fails.

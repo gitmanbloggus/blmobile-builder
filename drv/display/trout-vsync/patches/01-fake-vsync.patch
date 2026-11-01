@@ -1,0 +1,23 @@
+trout panel vsync (gpio97) fires once after boot then dies; any
+vsync-gated fullscreen update wedges 5s and sticks the driver in
+UPDATING forever (first fbcon flip; X modeset always). Small fb_write
+updates survive via the 60Hz fake-vsync timer. Force the fake path on
+trout (NULL request_vsync); other boards using this client keep vsync.
+--- a/drivers/video/msm/mddi_client_toshiba.c
++++ b/drivers/video/msm/mddi_client_toshiba.c
+@@ -22,4 +22,5 @@
+ #include <linux/gpio.h>
+ #include <mach/msm_fb.h>
++#include <asm/mach-types.h>
+ 
+ #define LCD_CONTROL_BLOCK_BASE 0x110000
+@@ -243,5 +243,9 @@
+ 	panel->panel_data.wait_vsync = toshiba_wait_vsync;
+ 	panel->panel_data.request_vsync = toshiba_request_vsync;
++	if (machine_is_trout()) {
++		printk(KERN_INFO "toshiba: trout uses fake vsync (gpio97 dies)\n");
++		panel->panel_data.request_vsync = NULL;
++	}
+ 	panel->panel_data.clear_vsync = toshiba_clear_vsync;
+ 	panel->panel_data.blank = toshiba_blank;
+ 	panel->panel_data.unblank = toshiba_unblank;
