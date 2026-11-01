@@ -1,6 +1,6 @@
 name: bl-usbnet
 version: 0.1.0
-release: 2
+release: 3
 desc: USB gadget networking hook (g_ether + usb0 for SSH)
 license: MIT
 arch: [any]
