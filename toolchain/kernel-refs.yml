@@ -24,3 +24,12 @@ kernels:
     fragment: toolchain/configs/qsd8250-leo.config
     headers_pkg: linux-headers-2.6.32-leo
     note: htc-hd2 (leo/QSD8250) bring-up ref, unverified. Pin to a tested SHA on first boot; 2.6.32 builds with the armv6 userland cross (gcc 4.4), no AOSP prebuilt needed. Same timeconst.pl host patch as trout.
+  - id: motus-7.4-mainline
+    kind: local
+    dir: ../htcdreamfulldriverdecomp/backflip/mainline
+    build: build.sh
+    image: out/zImage-dtb
+    modules_root: out/root
+    initramfs_extra: bin/keymap-load bin/reboot-bootloader etc/keymap.tab etc/keymap-motus.tab
+    headers_pkg: none
+    note: External Backflip MSM7201A mainline port. The Motus build provides the appended DTB and matching modules. See board/motorola-motus/README.md.

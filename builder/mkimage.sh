@@ -114,6 +114,94 @@ leo_bootfiles() {
 	echo "-- bootfiles -> $bf/ (zImage + initramfs.cpio.gz + startup.txt for HaRET)"
 }
 
+# Motorola Backflip / U-Boot boards: Android v0 boot.img loaded by
+# U-Boot bootsel from p1 FAT32 / or /boot
+# (fatload mmc 0:1 ${loadaddr} <file> && bootm ${loadaddr}).
+# Header contract per backflip/mainline/mkbootimg.py: page 2048,
+# base 0x10000000, kernel 0x10008000, ramdisk 0x11000000,
+# second 0x10f00000, tags 0x10000100, header name motus-mainline.
+# Packed in pure Python so no abootimg/mkbootimg host tool is needed;
+# values come from board/<b>/device.yml boot:.
+uboot_bootimg() {
+	zimg="$out/zImage"
+	[ -f "$zimg" ] || { echo "mkimage.sh: no $zimg (run toolchain/build-kernel.sh)" >&2; return 1; }
+	"$here/mkinitramfs.sh" || return 1
+	rd="$out/initramfs.cpio.gz"
+	[ -f "$rd" ] || { echo "mkimage.sh: no ramdisk $rd" >&2; return 1; }
+	cmdline="$(sed -n 's/^  cmdline: *"\([^"]*\)".*/\1/p' "$device" | head -n1)"
+	bget() { sed -n "s/^  $1: *//p" "$device" | head -n1 | sed 's/ *#.*$//' | tr -d '"'; }
+	base="$(bget base)"; kernel_addr="$(bget kernel)"; ramdisk="$(bget ramdisk)"
+	second="$(bget second)"; tags="$(bget tags)"; pagesize="$(bget pagesize)"
+	name="$(bget name)"
+	[ -n "$base" ] || base="0x10000000"
+	[ -n "$kernel_addr" ] || kernel_addr="$base"
+	[ -n "$ramdisk" ] || ramdisk="0x11000000"
+	[ -n "$second" ] || second="0x10f00000"
+	[ -n "$tags" ] || tags="0x10000100"
+	[ -n "$pagesize" ] || pagesize=2048
+	[ -n "$name" ] || name="motus-mainline"
+	[ -f "$out/boot.img" ] && cp "$out/boot.img" "$out/boot.img.prev"
+	python3 - "$zimg" "$rd" "$out/boot.img" "$cmdline" "$base" "$kernel_addr" \
+		"$ramdisk" "$second" "$tags" "$pagesize" "$name" <<'PY' || return 1
+import hashlib, struct, sys
+(kpath, rpath, out, cmdline, base, kaddr, raddr, saddr, taddr, page, name) = sys.argv[1:]
+page = int(page, 0)
+base, kaddr, raddr, saddr, taddr = (int(x, 0) for x in (base, kaddr, raddr, saddr, taddr))
+kernel = open(kpath, "rb").read()
+ramdisk = open(rpath, "rb").read()
+second = b""
+cmd = cmdline.encode()
+if len(cmd) > 511:
+    sys.exit("mkimage.sh: cmdline too long for the 512-byte boot header")
+if len(name.encode()) > 15:
+    sys.exit("mkimage.sh: boot image header name too long (max 15 bytes)")
+if page < 2048 or (page & (page - 1)):
+    sys.exit("mkimage.sh: pagesize must be a power of two >= 2048")
+
+def pad(b):
+    return b + b"\0" * (-len(b) % page)
+
+sha = hashlib.sha1()
+for blob in (kernel, ramdisk, second):
+    sha.update(blob)
+    sha.update(struct.pack("<I", len(blob)))
+hdr = struct.pack("<8s10I16s512s32s",
+                  b"ANDROID!",
+                  len(kernel), kaddr,
+                  len(ramdisk), raddr,
+                  len(second), saddr,
+                  taddr, page, 0, 0,
+                  name.encode(), cmd.ljust(512, b"\0"), sha.digest())
+img = pad(hdr) + pad(kernel) + pad(ramdisk) + pad(second)
+open(out, "wb").write(img)
+
+# Verify the packed header and offsets before reporting success.
+h = img[:page]
+magic, ksize, kaddr2, rsize, raddr2, ssize, saddr2, taddr2, pg, ver, osver, nm, cm, digest = \
+    struct.unpack("<8s10I16s512s32s", h[:608])
+assert magic == b"ANDROID!", "bad magic"
+assert (ksize, kaddr2, rsize, raddr2, ssize, saddr2, taddr2, pg) == \
+       (len(kernel), kaddr, len(ramdisk), raddr, 0, saddr, taddr, page), "header mismatch"
+assert ver == 0 and osver == 0, "not Android v0 header"
+assert nm.split(b"\0", 1)[0] == name.encode(), "name mismatch"
+assert cm.split(b"\0", 1)[0] == cmd, "cmdline mismatch"
+assert len(img) == page + len(pad(kernel)) + len(pad(ramdisk)) + len(pad(second)), "image size mismatch"
+assert img[page:page + len(kernel)] == kernel, "kernel payload mismatch"
+off = page + len(pad(kernel))
+assert img[off:off + len(ramdisk)] == ramdisk, "ramdisk payload mismatch"
+off += len(pad(ramdisk))
+assert img[off:off + len(second)] == second, "second payload mismatch"
+v = hashlib.sha1()
+for blob in (kernel, ramdisk, second):
+    v.update(blob); v.update(struct.pack("<I", len(blob)))
+assert v.digest() == digest[:20] and digest[20:] == b"\0" * 12, "id SHA1 mismatch"
+print(f"-- boot.img -> {out} (uboot Android v0, {len(img)} bytes, name {name}, cmdline: {cmdline})")
+PY
+	total="$(stat -c%s "$out/boot.img")"
+	[ "$total" -le 16777216 ] || { echo "mkimage.sh: VERIFY FAIL image $total bytes" >&2; return 1; }
+	echo "VERIFY OK: $total bytes"
+}
+
 # QEMU (qemu-arm): no boot.img, no bootfiles — qemu loads -kernel
 # -initrd directly (see board/SPEC.md qemu contract). Just refresh the
 # initramfs and print the run command.
@@ -130,6 +218,8 @@ if [ "$method" = "sd-boot" ]; then
 	leo_bootfiles
 elif [ "$method" = "qemu" ]; then
 	qemu_image
+elif [ "$method" = "uboot" ]; then
+	uboot_bootimg
 elif grep -q '^CONFIG_BL_BOOT_IMG=y' "$config"; then
 	if [ "$kernel_ref" = "trout-2.6.32-galoula" ]; then
 		trout_bootimg

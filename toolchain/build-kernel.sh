@@ -63,6 +63,32 @@ if [ "$(refget kind)" = "prebuilt" ]; then
 	exit 0
 fi
 
+if [ "$(refget kind)" = "local" ]; then
+	ldir="${DREAM_MAINLINE:-$root/$(refget dir)}"
+	[ -d "$ldir" ] || { echo "build-kernel.sh: no local kernel tree at $ldir (set DREAM_MAINLINE=)" >&2; exit 1; }
+	ldir="$(cd "$ldir" && pwd)"
+	if [ -z "${NO_KERNEL_BUILD:-}" ]; then
+		env -i PATH="$PATH" HOME="$HOME" JOBS="$jobs" sh "$ldir/$(refget build)"
+	fi
+	image="$ldir/$(refget image)"
+	modroot="$ldir/$(refget modules_root)"
+	[ -f "$image" ] && [ -d "$modroot/lib/modules" ] ||
+		{ echo "build-kernel.sh: missing local kernel or modules" >&2; exit 1; }
+	for f in $(refget initramfs_extra); do
+		[ -f "$modroot/$f" ] || { echo "build-kernel.sh: missing $modroot/$f" >&2; exit 1; }
+	done
+	mkdir -p "$out"
+	cp "$image" "$out/zImage"
+	rm -rf "$out/modinst" "$out/initramfs-extra"
+	mkdir -p "$out/modinst/lib" "$out/initramfs-extra"
+	cp -a "$modroot/lib/modules" "$out/modinst/lib/"
+	for f in $(refget initramfs_extra); do
+		install -D -m "$(stat -c '%a' "$modroot/$f")" "$modroot/$f" "$out/initramfs-extra/$f"
+	done
+	{ echo "ref: $kref"; echo "local: $ldir"; sha256sum "$out/zImage"; } > "$out/kernel.provenance"
+	exit 0
+fi
+
 [ -n "$defc" ] || { echo "build-kernel.sh: kernel defconfig missing in $dev" >&2; exit 1; }
 
 eval "$(sh "$here/env.sh" --arch "$(sed -n 's/^arch: //p' "$dev" | head -n1)" --board "$board")"

@@ -34,9 +34,21 @@ done
 stg="$out/initramfs-staging"
 rm -rf "$stg"; mkdir -p "$stg/bin" "$stg/sbin" "$stg/proc" "$stg/sys" "$stg/dev" "$stg/newroot"
 tar -xf "$bb" -C "$stg" ./bin/busybox
-sed "s|@ROOT@|$defroot|" "$here/initramfs/init" > "$stg/init"
+init="$here/initramfs/init"
+kref="$(sed -n 's/^CONFIG_BL_KERNEL_REF="\(.*\)"/\1/p' "$config" | head -n1)"
+kind="$(awk -v id="$kref" '/^  - id: / { cur=$3 } cur == id && /^    kind: / { print $2; exit }' "$root/toolchain/kernel-refs.yml")"
+if [ "$kind" = "local" ]; then
+	init="$here/initramfs/init.mainline"
+	[ -d "$out/modinst/lib/modules" ] && [ -d "$out/initramfs-extra" ] ||
+		{ echo "mkinitramfs.sh: build the local kernel and modules first" >&2; exit 1; }
+	mkdir -p "$stg/lib"
+	cp -a "$out/modinst/lib/modules" "$stg/lib/"
+	cp -a "$out/initramfs-extra/." "$stg/"
+fi
+sed "s|@ROOT@|$defroot|" "$init" > "$stg/init"
 chmod 755 "$stg/init"
-for a in sh mount umount mdev switch_root sleep echo cat mknod dmesg ls grep tail; do
+for a in sh mount umount mdev switch_root sleep echo cat mknod dmesg ls grep tail \
+	ln modprobe insmod depmod; do
 	ln -sf busybox "$stg/bin/$a"
 done
 

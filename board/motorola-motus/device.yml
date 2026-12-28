@@ -1,0 +1,28 @@
+codename: motorola-motus
+marketing_name: Motorola Backflip (MB300)
+soc: msm7201a
+arch: armv6
+ram_mb: 256
+kernel:
+  ref: motus-7.4-mainline
+  cmdline: "console=tty0 no_console_suspend=1 root=/dev/mmcblk0p3 rootdelay=2"
+boot:
+  method: uboot
+  # U-Boot bootsel scans p1 FAT32 / and /boot for *.img with an ANDROID!
+  # header (skipping the header name "u-boot") and boots via
+  # fatload mmc 0:1 ${loadaddr} <path> && bootm ${loadaddr}.
+  # Android v0 boot image contract (see backflip/mainline/mkbootimg.py):
+  base: "0x10000000"
+  kernel: "0x10008000"
+  ramdisk: "0x11000000"
+  second: "0x10f00000"
+  tags: "0x10000100"
+  pagesize: 2048
+  name: motus-mainline
+partitions:
+  boot: { size_mb: 3 }
+  system: { size_mb: 256 }
+display: { width: 320, height: 480, panel: motus-mddi-tpo }
+input: [motus-keypad, motus-touchscreen, lis331dlh-accel]
+serial: none
+blobs: [qcom-msm7201a-fw]

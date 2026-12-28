@@ -4,16 +4,19 @@
 # and in the vendored 2.6.32 GALOULA modules) and raises usb0
 # (192.168.0.202, full-lenny convention so existing host scripts keep
 # working). Result to /tmp/usbnet.status.
-if ! modprobe g_ether 2>/dev/null; then
-	echo "usbnet: no g_ether module" > /tmp/usbnet.status
-	exit 0
-fi
+# g_ether may be a module (=m kernels) or built-in (=y kernels):
+# try the load, but decide on the netdev, not on modprobe's exit code.
+modprobe g_ether 2>/dev/null || true
 i=0
 while [ "$i" -lt 10 ]; do
 	ip link show usb0 >/dev/null 2>&1 && break
 	sleep 1
 	i=$((i + 1))
 done
+if ! ip link show usb0 >/dev/null 2>&1; then
+	echo "usbnet: no g_ether (neither module nor built-in)" > /tmp/usbnet.status
+	exit 0
+fi
 ifup usb0 2>/dev/null || {
 	ip addr add 192.168.0.202/24 dev usb0 2>/dev/null
 	ip link set usb0 up 2>/dev/null

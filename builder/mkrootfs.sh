@@ -158,7 +158,11 @@ done
 echo "-- blobs/drivers resolved per device.yml + .config (modules need built kernel)"
 
 # Pack + size check against the board cap.
-tar -czf "$out/rootfs.tar.gz" -C "$out" rootfs
+board_overlay="$root/board/$board/overlay/rootfs"
+if [ -d "$board_overlay" ]; then
+	cp -a "$board_overlay/." "$rfs/"
+fi
+tar -czf "$out/rootfs.tar.gz" --owner=0 --group=0 --numeric-owner -C "$out" rootfs
 size_kb="$(du -sk "$out/rootfs" | awk '{print $1}')"
 cap_kb="$(( ${rootfs_mb:-32} * 1024 ))"
 echo "-- rootfs : $size_kb KiB / ${rootfs_mb:-32} MiB cap"

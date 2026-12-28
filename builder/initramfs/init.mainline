@@ -1,0 +1,252 @@
+#!/bin/sh
+# blmobile initramfs /init for the htc-dream/mainline variant (mainline
+# 7.4 Dream kernel, toolchain/kernel-refs.yml#trout-7.4-mainline).
+#
+# Unlike the 2.6.32 /init, the mainline kernel has most drivers as
+# modules, so they load here before the root is mounted, and this
+# ramdisk doubles as a debug environment. Kernel command line:
+#   (default)  mount root= read-only, switch_root to its /sbin/init;
+#              on any failure stay here with shells
+#   rdbreak    shells + telnet first; `rdresume` boots on (`continue` and
+#              `resume` are taken: shell builtin, busybox applet)
+#   rdshell    never leave the initramfs
+#   rootdir=D  the root file system is directory D of root= (another
+#              distribution beside blmobile, e.g. rootdir=/debian); the
+#              whole card then shows up at /mnt/sd
+# Shells: UART3 (ttyMSM2), the panel (tty1), USB serial (ttyGS0) and
+# telnet on usb0 (192.168.0.202, root, NO PASSWORD: debug image only).
+# After switch_root, /lib/modules/initramfs/ holds init.log and
+# reboot-bootloader (fastboot without keys: `reboot-bootloader`).
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+# --install puts applets in all four (telnetd, setsid: /usr/...), and
+# mkinitramfs.sh only makes /bin and /sbin
+/bin/busybox mkdir -p /usr/bin /usr/sbin
+/bin/busybox --install -s
+# --install runs before /proc is mounted (CONFIG_BUSYBOX_EXEC_PATH is
+# /proc/self/exe) and some builds put nothing in /sbin: the module path
+# must exist regardless.
+for a in modprobe insmod depmod; do
+	[ -e /sbin/$a ] || ln -sf /bin/busybox /sbin/$a
+done
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+# devtmpfs is the normal case; these nodes keep the debug shells and
+# module loading alive if it is missing or came up empty.
+[ -c /dev/null ] || {
+	mknod -m 666 /dev/null c 1 3 2>/dev/null
+	mknod -m 666 /dev/zero c 1 5 2>/dev/null
+	mknod -m 666 /dev/urandom c 1 9 2>/dev/null
+	mknod -m 600 /dev/console c 5 1 2>/dev/null
+	mknod -m 666 /dev/ptmx c 5 2 2>/dev/null
+}
+mkdir -p /dev/pts /run
+mount -t devpts devpts /dev/pts
+mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+
+LOG=/run/init.log
+log() { echo "blmobile-mainline: $*" | tee -a "$LOG"; }
+
+root="@ROOT@"; mode=boot; rootdir=
+for x in $(cat /proc/cmdline); do
+	case "$x" in
+		root=*) root="${x#root=}" ;;
+		rootdir=*) rootdir="${x#rootdir=}" ;;
+		rdbreak) mode=break ;;
+		rdshell) mode=shell ;;
+	esac
+done
+v=$(uname -r)
+log "$v, mode $mode, root $root, $(cut -d' ' -f1 /proc/uptime)s"
+
+# The host has no depmod at build time.
+[ -f /lib/modules/$v/modules.dep ] || depmod
+# Some modules are board-specific; the shared kernel DTB root compatible
+# tells us which one we are on ("motorola,motus" or "htc,dream").  The
+# Dream has no LM3535/bq27505/mot-charger/PM7500 nodes, and leds-pm7500-kbd
+# self-instantiates without a DT node, so never load the Backflip set there.
+# /proc/device-tree is a symlink to the sysfs path; check both in case
+# procfs is older than the kernel's DT userspace ABI.
+if grep -q motorola,motus /proc/device-tree/compatible 2>/dev/null ||
+   grep -q motorola,motus /sys/firmware/devicetree/base/compatible 2>/dev/null; then
+	board=motus
+else
+	board=dream
+fi
+log "board $board"
+# Load dependencies before the target. This BusyBox modprobe tries the
+# target first, which floods the console with unresolved symbols.
+MODDIR=/lib/modules/$v
+load_ko() {
+	local name sysname line d dn
+	name="$1"
+	shift
+	sysname=$(printf '%s' "$name" | tr '-' '_')
+	[ ! -d "/sys/module/$sysname" ] || return 0
+	line=$(grep -m 1 "/$name\\.ko:" "$MODDIR/modules.dep" 2>/dev/null)
+	if [ -z "$line" ]; then
+		modprobe "$name" "$@" 2>>"$LOG"
+		return $?
+	fi
+	for d in ${line#*:}; do
+		dn="${d##*/}"; dn="${dn%.ko}"
+		load_ko "$dn" || return 1
+	done
+	insmod "$MODDIR/${line%%:*}" "$@" 2>>"$LOG"
+}
+load_mod() {
+	load_ko "$@" && return 0
+	log "could not load $*"
+	return 1
+}
+for m in ext4 vfat nls_cp437 nls_iso8859-1 i2c-dev \
+	 leds-gpio rpmsg_core qcom_smem qcom_smd qcom_smd_rpcrouter \
+	 phy-generic ci_hdrc_msm7x01; do
+	load_mod $m
+done
+if [ "$board" = motus ]; then
+	# Backflip: panel/LED backlight, fuel gauge, modem charger RPC.
+	for m in bq27xxx_battery bq27xxx_battery_i2c lm3535_bl \
+		 mot-charger leds-pm7500-kbd; do
+		load_mod $m
+	done
+else
+	# Dream: KTD253 panel backlight and HTC modem battery RPC.
+	for m in ktd253-backlight htc-rpc-battery; do
+		load_mod $m
+	done
+fi
+# fixed (locally administered) MACs: the host sees the same usb0 every
+# boot, so a host-side config can match it (random ones by default)
+# g_cdc requests these functions by alias; they are not in its modules.dep.
+load_mod usb_f_ecm
+load_mod usb_f_acm
+set -- dev_addr=02:d7:ea:00:00:02 host_addr=02:d7:ea:00:00:01
+[ "$board" != motus ] || set -- "$@" max_power=500
+load_mod g_cdc "$@"
+# Keep the module state and the driver errors with init.log (copied to the
+# rootfs at switch_root): a phone with a dead USB link cannot report them.
+{
+	echo "--- /proc/modules ---"
+	cat /proc/modules
+	echo "--- dmesg (tail) ---"
+	dmesg | tail -n 50
+} >>"$LOG" 2>&1
+# the backlight registered after the screen was already on: tell it so
+echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null
+if [ "$board" = motus ] && [ -f /etc/keymap-motus.tab ]; then
+	[ -x /bin/keymap-load ] && keymap-load < /etc/keymap-motus.tab
+else
+	[ -x /bin/keymap-load ] && keymap-load < /etc/keymap.tab
+fi
+
+pids=""
+debug_shells() {
+	[ -n "$pids" ] && return
+	rm -f /bin/rdresume
+	cat > /bin/rdresume <<-'EOF'
+	#!/bin/sh
+	# rdbreak: go on and boot the root file system
+	touch /run/continue
+	EOF
+	chmod 755 /bin/rdresume
+	# say what is going on before the shells' prompts land on the consoles
+	[ "$1" ] && log "$1"
+	if [ -d /sys/class/net/usb0 ]; then
+		ifconfig usb0 192.168.0.202 netmask 255.255.255.0 up
+		telnetd -F -l /bin/sh & pids="$pids $!"
+	fi
+	for c in ttyMSM2 tty1 ttyGS0; do
+		[ -c /dev/$c ] || continue
+		setsid sh -c "exec cttyhack sh -l </dev/$c >/dev/$c 2>&1" & pids="$pids $!"
+	done
+	log "debug shells up (telnet 192.168.0.202, ttyMSM2, tty1, ttyGS0)"
+}
+stay() {
+	debug_shells "staying in the initramfs${1:+: $1}"
+	while :; do sleep 3600; done
+}
+
+[ $mode = shell ] && stay "rdshell"
+if [ $mode = break ]; then
+	debug_shells "rdbreak: run 'rdresume' to boot $root"
+	while [ ! -e /run/continue ]; do sleep 1; done
+fi
+
+# Wait for the SD partitions (root= is normally p3, but images without an
+# sd2apps partition may put the rootfs on p2). Try root= first, then p2/p3.
+wantroot="$root"
+cands="$root"
+case " $cands " in *" /dev/mmcblk0p2 "*) ;; *) cands="$cands /dev/mmcblk0p2" ;; esac
+case " $cands " in *" /dev/mmcblk0p3 "*) ;; *) cands="$cands /dev/mmcblk0p3" ;; esac
+i=0
+while [ $i -lt 50 ] && [ -z "${got:-}" ]; do
+	for c in $cands; do
+		if [ -b "$c" ]; then got=1; break; fi
+	done
+	[ -n "${got:-}" ] && break
+	sleep 0.2; i=$((i + 1))
+done
+mkdir -p /newroot /sdroot
+root=
+for c in $cands; do
+	[ -b "$c" ] || continue
+	if [ -n "$rootdir" ]; then
+		mount -t ext4 -o ro "$c" /sdroot 2>>"$LOG" || continue
+		if [ -d "/sdroot$rootdir" ]; then
+			if [ -x "/sdroot$rootdir/sbin/init" ] || [ -L "/sdroot$rootdir/sbin/init" ]; then
+				if mount --bind "/sdroot$rootdir" /newroot; then
+					root="$c"
+					break
+				fi
+			fi
+		fi
+		umount /sdroot
+	else
+		mount -t ext4 -o ro "$c" /newroot 2>>"$LOG" || continue
+		if [ -x /newroot/sbin/init ] || [ -L /newroot/sbin/init ]; then
+			root="$c"
+			break
+		fi
+		umount /newroot
+	fi
+done
+[ -n "$root" ] || stay "no usable root on $cands"
+[ "$root" = "$wantroot" ] || log "root fallback: $wantroot -> $root"
+
+# Nothing on the Dream feeds the RNG early: without a seed the crng is
+# not ready for ~150 s and dropbear (getrandom) hangs until then. Credit
+# the seed saved on the card and save a fresh one (busybox seedrng; a
+# seed is only credited if it was saved with the crng ready, so the first
+# one has to come from a running system: `seedrng` once in blmobile).
+if mount -o remount,rw /newroot 2>>"$LOG"; then
+	seedrng -d /newroot/var/lib/seedrng >>"$LOG" 2>&1 || log "seedrng failed"
+	# init.log is otherwise only in the rootfs modules tmpfs: keep a copy
+	# on the card so a boot with no working USB/SSH can still be read on a PC.
+	mkdir -p /newroot/var/log
+	cp "$LOG" /newroot/var/log/initramfs.log 2>/dev/null
+	mount -o remount,ro /newroot
+fi
+
+# This kernel's modules on a tmpfs over the rootfs's (2.6.32) ones: the
+# card is not written for that, and modprobe works after switch_root.
+# (merged /usr: /lib/modules may be usr/lib/modules, missing on a new root)
+[ -d /newroot/lib/modules ] || mkdir -p /newroot/usr/lib/modules /newroot/lib/modules 2>/dev/null
+mount -t tmpfs -o mode=0755 modules /newroot/lib/modules
+cp -a /lib/modules/$v /newroot/lib/modules/
+mkdir -p /newroot/lib/modules/initramfs
+[ -x /bin/reboot-bootloader ] && cp /bin/reboot-bootloader /newroot/lib/modules/initramfs/
+
+# the debug shells live in this ramdisk, which switch_root empties
+for p in $pids; do kill $p 2>/dev/null; done
+log "switching to $root, $(cut -d' ' -f1 /proc/uptime)s"
+cp "$LOG" /newroot/lib/modules/initramfs/init.log
+# blmobile's init expects /proc, /sys and /dev already there
+umount /sys/kernel/debug /sys/fs/pstore /dev/pts 2>/dev/null
+for d in dev proc sys; do mount --move /$d /newroot/$d; done
+if [ -n "$rootdir" ]; then
+	mkdir -p /newroot/mnt/sd 2>/dev/null
+	mount --move /sdroot /newroot/mnt/sd
+fi
+exec switch_root /newroot /sbin/init
