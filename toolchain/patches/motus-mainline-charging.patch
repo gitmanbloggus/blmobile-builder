@@ -1,0 +1,398 @@
+diff --git a/dream-mainline/linux-mainline/drivers/power/supply/mot-charger.c b/dream-mainline/linux-mainline/drivers/power/supply/mot-charger.c
+--- a/dream-mainline/linux-mainline/drivers/power/supply/mot-charger.c
++++ b/dream-mainline/linux-mainline/drivers/power/supply/mot-charger.c
+@@ -18,20 +18,23 @@
+  *
+  * The cable kind cannot be read from the modem, so init decides it and
+  * writes the "cable" attribute:
+- *   usb  - host PC (the gadget enumerated, usb0 exists): 500 mA
+- *   wall - VBUS but no enumeration (UDC attached/powered): 1500 mA
++ *   usb  - configured host connection: 500 mA
++ *   wall - known dedicated wall supply: 1500 mA
+  *   none - no cable: disconnect
+  * The writes are idempotent; the driver only talks to the modem when
+  * the state actually changes.
+  */
+ 
++#include <linux/io.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
+-
++#include <linux/workqueue.h>
++
++#include <linux/soc/qcom/smem.h>
+ #include <linux/soc/qcom/smd-rpcrouter.h>
+ 
+ #define CHG_RPC_PROG		0x3000001a
+@@ -46,6 +49,16 @@
+ #define CHG_PC_MA		500
+ #define CHG_WALL_MA		1500
+ 
++/* Motorola SMEM_ID_VENDOR0, with the layout used by stock mot_battery. */
++#define MOT_SMEM_BATTERY_INFO	134
++#define MOT_TEMP_NO_CHARGING	650	/* 0.1 degrees C */
++
++struct mot_battery_info {
++	u32 motorola_battery;
++	u32 factory_cable;
++	u32 temperature;
++};
++
+ enum mot_chg_state {
+ 	MOT_CHG_NONE,
+ 	MOT_CHG_USB,
+@@ -56,20 +69,52 @@
+ 	struct device *dev;
+ 	struct power_supply *psy;
+ 	struct oncrpc_client *rpc;
++	struct mot_battery_info __iomem *battery_info;
+ 	struct mutex lock;		/* rpc + state */
+ 	struct delayed_work refresh;
+ 	enum mot_chg_state state;
+-};
++	bool state_unconfirmed;
++};
++
++static int mot_chg_update_temperature(struct mot_charger *ch)
++{
++	struct power_supply *gauge;
++	union power_supply_propval temp;
++	int ret;
++
++	gauge = power_supply_get_by_reference(dev_fwnode(ch->dev),
++					      "motorola,fuel-gauge");
++	if (IS_ERR_OR_NULL(gauge)) {
++		ret = gauge ? PTR_ERR(gauge) : -ENODEV;
++	} else {
++		ret = power_supply_get_property(gauge, POWER_SUPPLY_PROP_TEMP,
++						&temp);
++		power_supply_put(gauge);
++		/* Match the stock driver's sanity limits for the gauge reading. */
++		if (!ret && (temp.intval < -1000 || temp.intval > 1000))
++			ret = -ERANGE;
++	}
++
++	writel(ret ? MOT_TEMP_NO_CHARGING : temp.intval,
++	       &ch->battery_info->temperature);
++	if (ret)
++		dev_warn_ratelimited(ch->dev, "cannot read battery temperature: %d\n",
++				     ret);
++	return ret;
++}
+ 
+ static int mot_chg_connect(struct mot_charger *ch)
+ {
+-	if (ch->rpc && !IS_ERR(ch->rpc))
++	int ret;
++
++	if (ch->rpc)
+ 		return 0;
+ 
+ 	ch->rpc = oncrpc_connect(CHG_RPC_PROG, ONCRPC_VERS_ANY, 5 * HZ);
+ 	if (IS_ERR(ch->rpc)) {
++		ret = PTR_ERR(ch->rpc);
+ 		ch->rpc = NULL;
+-		return -ENODEV;
++		return ret;
+ 	}
+ 	dev_info(ch->dev, "charger rpc connected (version %#x)\n",
+ 		 oncrpc_client_vers(ch->rpc));
+@@ -85,7 +130,8 @@
+ 	ret = oncrpc_call(ch->rpc, proc, has_arg ? &data : NULL,
+ 			  has_arg ? sizeof(data) : 0, res, sizeof(res), 5 * HZ);
+ 	if (ret < 0)
+-		dev_warn(ch->dev, "charger rpc proc %u failed: %d\n", proc, ret);
++		dev_warn_ratelimited(ch->dev, "charger rpc proc %u failed: %d\n",
++				     proc, ret);
+ 	return ret < 0 ? ret : 0;
+ }
+ 
+@@ -93,7 +139,19 @@
+ static int mot_chg_send_state(struct mot_charger *ch,
+ 			      enum mot_chg_state state)
+ {
+-	int ret = 0;
++	int ret, disconnect_ret;
++
++	if (state == MOT_CHG_NONE) {
++		writel(MOT_TEMP_NO_CHARGING, &ch->battery_info->temperature);
++	} else {
++		ret = mot_chg_update_temperature(ch);
++		if (ret)
++			return ret;
++	}
++
++	ret = mot_chg_connect(ch);
++	if (ret)
++		return ret;
+ 
+ 	switch (state) {
+ 	case MOT_CHG_USB:
+@@ -110,9 +168,15 @@
+ 		break;
+ 	case MOT_CHG_NONE:
+ 	default:
+-		mot_chg_send(ch, CHG_USB_I_NOT_AVAILABLE, 0, false);
+-		ret = mot_chg_send(ch, CHG_USB_DISCONNECTED, 0, false);
+-		break;
++		ret = mot_chg_send(ch, CHG_USB_I_NOT_AVAILABLE, 0, false);
++		disconnect_ret = mot_chg_send(ch, CHG_USB_DISCONNECTED, 0, false);
++		if (!ret)
++			ret = disconnect_ret;
++		break;
++	}
++	if (ret) {
++		oncrpc_close(ch->rpc);
++		ch->rpc = NULL;
+ 	}
+ 	return ret;
+ }
+@@ -122,16 +186,15 @@
+ {
+ 	int ret;
+ 
+-	if (state == ch->state)
++	if (state == ch->state && !ch->state_unconfirmed)
+ 		return 0;
+-	if (mot_chg_connect(ch))
+-		return -ENODEV;
+ 
+ 	ret = mot_chg_send_state(ch, state);
++	ch->state_unconfirmed = ret != 0;
+ 	if (ret)
+ 		return ret;
+ 
+-	ch->state = state;
++	WRITE_ONCE(ch->state, state);
+ 	dev_info(ch->dev, "charger state -> %s (%d mA)\n",
+ 		 state == MOT_CHG_WALL ? "wall" : state == MOT_CHG_USB ?
+ 		 "usb" : "off",
+@@ -159,9 +222,10 @@
+ 		container_of(to_delayed_work(work), struct mot_charger, refresh);
+ 
+ 	mutex_lock(&ch->lock);
+-	if (ch->state != MOT_CHG_NONE &&
+-	    !mot_chg_send_state(ch, ch->state))
++	if (ch->state != MOT_CHG_NONE && !ch->state_unconfirmed) {
++		mot_chg_send_state(ch, ch->state);
+ 		schedule_delayed_work(&ch->refresh, 30 * HZ);
++	}
+ 	mutex_unlock(&ch->lock);
+ }
+ 
+@@ -170,17 +234,18 @@
+ 				union power_supply_propval *val)
+ {
+ 	struct mot_charger *ch = power_supply_get_drvdata(psy);
++	enum mot_chg_state state = READ_ONCE(ch->state);
+ 
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_CHARGE_TYPE:
+-		val->intval = ch->state == MOT_CHG_WALL ?
++		val->intval = state == MOT_CHG_WALL ?
+ 			POWER_SUPPLY_CHARGE_TYPE_FAST :
+-			ch->state == MOT_CHG_USB ?
++			state == MOT_CHG_USB ?
+ 			POWER_SUPPLY_CHARGE_TYPE_TRICKLE :
+ 			POWER_SUPPLY_CHARGE_TYPE_NONE;
+ 		break;
+ 	case POWER_SUPPLY_PROP_ONLINE:
+-		val->intval = ch->state != MOT_CHG_NONE;
++		val->intval = state != MOT_CHG_NONE;
+ 		break;
+ 	default:
+ 		return -EINVAL;
+@@ -205,9 +270,10 @@
+ 			  char *buf)
+ {
+ 	struct mot_charger *ch = dev_get_drvdata(dev);
+-
+-	return sysfs_emit(buf, "%s\n", ch->state == MOT_CHG_WALL ? "wall" :
+-			 ch->state == MOT_CHG_USB ? "usb" : "none");
++	enum mot_chg_state state = READ_ONCE(ch->state);
++
++	return sysfs_emit(buf, "%s\n", state == MOT_CHG_WALL ? "wall" :
++			 state == MOT_CHG_USB ? "usb" : "none");
+ }
+ 
+ static ssize_t cable_store(struct device *dev, struct device_attribute *attr,
+@@ -243,12 +309,24 @@
+ {
+ 	struct mot_charger *ch;
+ 	struct power_supply_config cfg = { };
++	void *battery_info;
++	size_t size;
+ 
+ 	ch = devm_kzalloc(&pdev->dev, sizeof(*ch), GFP_KERNEL);
+ 	if (!ch)
+ 		return -ENOMEM;
+ 	platform_set_drvdata(pdev, ch);
+ 	ch->dev = &pdev->dev;
++	battery_info = qcom_smem_get(QCOM_SMEM_HOST_ANY, MOT_SMEM_BATTERY_INFO,
++				    &size);
++	if (IS_ERR(battery_info))
++		return dev_err_probe(ch->dev, PTR_ERR(battery_info),
++				     "cannot find modem battery info\n");
++	if (size != ALIGN(sizeof(*ch->battery_info), 8))
++		return dev_err_probe(ch->dev, -EINVAL,
++				     "unexpected modem battery info size: %zu\n", size);
++	ch->battery_info = (__force void __iomem *)battery_info;
++
+ 	mutex_init(&ch->lock);
+ 	INIT_DELAYED_WORK(&ch->refresh, mot_chg_refresh);
+ 	ch->state = MOT_CHG_NONE;
+@@ -268,12 +346,11 @@
+ {
+ 	struct mot_charger *ch = platform_get_drvdata(pdev);
+ 
++	cancel_delayed_work_sync(&ch->refresh);
+ 	mutex_lock(&ch->lock);
+-	if (ch->state != MOT_CHG_NONE)
+-		mot_chg_apply(ch, MOT_CHG_NONE);
++	mot_chg_apply(ch, MOT_CHG_NONE);
++	oncrpc_close(ch->rpc);
+ 	mutex_unlock(&ch->lock);
+-	if (ch->rpc && !IS_ERR(ch->rpc))
+-		oncrpc_close(ch->rpc);
+ }
+ 
+ static const struct of_device_id mot_chg_of_match[] = {
+diff --git a/dream-mainline/linux-mainline/drivers/power/supply/Kconfig b/dream-mainline/linux-mainline/drivers/power/supply/Kconfig
+--- a/dream-mainline/linux-mainline/drivers/power/supply/Kconfig
++++ b/dream-mainline/linux-mainline/drivers/power/supply/Kconfig
+@@ -600,13 +600,12 @@
+ 
+ config CHARGER_MOT
+ 	tristate "Motorola MSM7x01 modem-owned charger glue"
+-	depends on OF && RPMSG_QCOM_SMD_RPCROUTER
++	depends on OF && QCOM_SMEM && RPMSG_QCOM_SMD_RPCROUTER
+ 	help
+ 	  On the Motorola MSM7x01 phones (Backflip/motus) the PM7500
+-	  charger is run by the modem.  This driver exposes the "charger"
+-	  power supply that the HTC battery RPC driver switches, and
+-	  translates those decisions into the charger RPC notifications
+-	  (cable type and allowed input current) the modem needs.
++	  charger is run by the modem. This driver sends the cable type
++	  and allowed input current over RPC and reports the fuel gauge's
++	  battery temperature via shared memory.
+ 
+ config BATTERY_HTC_RPC
+ 	tristate "HTC battery over ONCRPC"
+diff --git a/dream-mainline/linux-mainline/arch/arm/boot/dts/qcom/qcom-msm7201a-motorola-motus.dts b/dream-mainline/linux-mainline/arch/arm/boot/dts/qcom/qcom-msm7201a-motorola-motus.dts
+--- a/dream-mainline/linux-mainline/arch/arm/boot/dts/qcom/qcom-msm7201a-motorola-motus.dts
++++ b/dream-mainline/linux-mainline/arch/arm/boot/dts/qcom/qcom-msm7201a-motorola-motus.dts
+@@ -137,12 +137,12 @@
+ 	};
+ 
+ 	/*
+-	 * The PM7500 charger is modem-owned; this glue exposes the
+-	 * "charger" supply that the HTC battery RPC driver switches and
+-	 * tells the modem the cable type / allowed input current.
++	 * The modem owns the PM7500 charger and needs the fuel-gauge
++	 * temperature alongside the cable type and input current.
+ 	 */
+ 	charger {
+ 		compatible = "motorola,msm7x01-charger";
++		motorola,fuel-gauge = <&battery>;
+ 	};
+ 
+ 	proximity {
+@@ -324,7 +324,7 @@
+ 	};
+ 
+ 	/* TI bq27505 fuel gauge (legacy-command family, like bq27500) */
+-	battery@55 {
++	battery: battery@55 {
+ 		compatible = "ti,bq27505";
+ 		reg = <0x55>;
+ 	};
+diff --git a/dream-mainline/linux-mainline/drivers/usb/gadget/legacy/cdc2.c b/dream-mainline/linux-mainline/drivers/usb/gadget/legacy/cdc2.c
+--- a/dream-mainline/linux-mainline/drivers/usb/gadget/legacy/cdc2.c
++++ b/dream-mainline/linux-mainline/drivers/usb/gadget/legacy/cdc2.c
+@@ -32,6 +32,10 @@
+ USB_GADGET_COMPOSITE_OPTIONS();
+ 
+ USB_ETHERNET_MODULE_PARAMETERS();
++
++static unsigned int max_power;
++module_param(max_power, uint, 0444);
++MODULE_PARM_DESC(max_power, "Bus-powered configuration current in mA (0: self-powered)");
+ 
+ /*-------------------------------------------------------------------------*/
+ 
+@@ -140,6 +144,13 @@
+ 	struct usb_gadget	*gadget = cdev->gadget;
+ 	struct f_ecm_opts	*ecm_opts;
+ 	int			status;
++
++	if (max_power > 500)
++		return -EINVAL;
++	if (max_power) {
++		cdc_config_driver.MaxPower = max_power;
++		cdc_config_driver.bmAttributes &= ~USB_CONFIG_ATT_SELFPOWER;
++	}
+ 
+ 	if (!can_support_ecm(cdev->gadget)) {
+ 		dev_err(&gadget->dev, "controller '%s' not usable\n",
+diff --git a/dream-mainline/linux-mainline/drivers/power/supply/bq27xxx_battery_i2c.c b/dream-mainline/linux-mainline/drivers/power/supply/bq27xxx_battery_i2c.c
+--- a/dream-mainline/linux-mainline/drivers/power/supply/bq27xxx_battery_i2c.c
++++ b/dream-mainline/linux-mainline/drivers/power/supply/bq27xxx_battery_i2c.c
+@@ -271,7 +271,7 @@
+ 	{ .compatible = "ti,bq27200" },
+ 	{ .compatible = "ti,bq27210" },
+ 	{ .compatible = "ti,bq27500" },
+-	{ .compatible = "ti,bq27505", .data = BQ27505 },
++	{ .compatible = "ti,bq27505" },
+ 	{ .compatible = "ti,bq27510" },
+ 	{ .compatible = "ti,bq27520" },
+ 	{ .compatible = "ti,bq27500-1" },
+diff --git a/backflip/mainline/build.sh b/backflip/mainline/build.sh
+--- a/backflip/mainline/build.sh
++++ b/backflip/mainline/build.sh
+@@ -2,8 +2,8 @@
+ # Build the mainline kernel for the Motorola Backflip and an Android boot
+ # image for the U-Boot menu (copy out/motus-mainline.img to the SD card).
+ #
+-# Shares the Dream's tree and build directory (../../dream-mainline): one
+-# zImage serves both phones, only the appended DTB differs.  The
++# Shares the Dream's tree and build directory (../../dream-mainline).
++# Installs matching modules in out/root for Balloon Linux Mobile. The
+ # initramfs is the Dream one (busybox shell, /init); run
+ # ../../dream-mainline/build.sh first if it is missing.
+ set -e
+@@ -14,17 +14,30 @@
+ INITRD="${INITRD:-$DM/out/initramfs.cpio.xz}"
+ export ARCH=arm
+ export CROSS_COMPILE="${CROSS_COMPILE:-$DM/../../blmobile/toolchain/prefix/gcc-13-musl-armv6/bin/arm-linux-musleabi-}"
++# The Balloon builder also uses KCONFIG_CONFIG for its userspace config.
++unset KCONFIG_CONFIG
+ DTB=qcom/qcom-msm7201a-motorola-motus.dtb
+ 
+ mkdir -p "$HERE/out"
+ if [ "$SRC/arch/arm/configs/dream_defconfig" -nt "$OUT/.config" ]; then
+ 	make -C "$SRC" O="$OUT" dream_defconfig >/dev/null
+ fi
+-if ! make -C "$SRC" O="$OUT" -j"$(nproc)" zImage "$DTB" >"$HERE/out/build.log" 2>&1; then
++if ! make -C "$SRC" O="$OUT" -j"${JOBS:-$(nproc)}" zImage modules "$DTB" >"$HERE/out/build.log" 2>&1; then
+ 	grep -E 'error|Error|\*\*\*' "$HERE/out/build.log" | head -40
+ 	echo "build failed, see out/build.log"; exit 1
+ fi
+ grep -E 'warning' "$HERE/out/build.log" || true
++ROOT="$HERE/out/root"
++make -C "$SRC" O="$OUT" INSTALL_MOD_PATH="$ROOT" modules_install >>"$HERE/out/build.log" 2>&1
++modules="$ROOT/lib/modules/$(cat "$OUT/include/config/kernel.release")/kernel/drivers"
++if [ ! -f "$modules/power/supply/mot-charger.ko" ] ||
++   [ ! -f "$modules/usb/gadget/legacy/g_cdc.ko" ]; then
++	echo "missing Motus charger or USB gadget module; check $OUT/.config" >&2
++	exit 1
++fi
++for f in bin/keymap-load bin/reboot-bootloader etc/keymap.tab etc/keymap-motus.tab; do
++	install -D -m "$(stat -c '%a' "$DM/out/root/$f")" "$DM/out/root/$f" "$ROOT/$f"
++done
+ cat "$OUT/arch/arm/boot/zImage" "$OUT/arch/arm/boot/dts/$DTB" > "$HERE/out/zImage-dtb"
+ python3 -I "$HERE/mkbootimg.py" "$HERE/out/zImage-dtb" "$INITRD" \
+ 	"$HERE/out/motus-mainline.img" "${CMDLINE:-fbcon=rotate:1}"
