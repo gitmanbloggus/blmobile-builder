@@ -519,6 +519,20 @@ config BL_PKG_BL_MUSIC
 	  Touch scrolling, transport controls, live volume and
 	  speaker/headset toggle.
 
+config BL_PKG_BL_FILES
+	bool "bl-files (touch X11 file manager)"
+	default n
+	select BL_PKG_LIBXFT
+	select BL_PKG_FONTCONFIG
+	select BL_PKG_FREETYPE
+	select BL_PKG_FONT_DEJAVU_MONO
+	help
+	  Static Xlib/Xft touch file manager (runs under Xorg, including
+	  ThymeWM's offscreen X handoff). Browse folders with drag scrolling
+	  and tap-to-open; bottom bar Home/Up/Refresh/Hidden. Files open via
+	  xdg-open when present, otherwise built-in handlers for MP3, web
+	  pages/images and text files.
+
 config BL_PKG_SUPERTUX
 	bool "supertux (SuperTux Milestone 1 / 0.1.3, scaled to the panel)"
 	default n

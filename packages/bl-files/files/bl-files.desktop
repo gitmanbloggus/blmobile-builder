@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=Touch file manager
+Exec=bl-files
+Icon=system-file-manager
+StartupWMClass=BlFiles

@@ -1,0 +1,28 @@
+name: bl-files
+version: 0.1.0
+release: 1
+desc: Touch-friendly X11 file manager (Xlib/Xft; browse folders, open files)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: local
+sha256: skip
+depends: [libx11, libxft, fontconfig, freetype, font-dejavu-mono]
+makedepends: []
+# Static Xlib/Xft app for Xorg (no native fbdev UI). Touch scroll + tap to
+# enter folders/open files. Bottom bar: Home, Up, Refresh, Hidden toggle.
+# File opening prefers xdg-open when installed, then built-in handlers for
+# MP3 (bl-music), HTML/images (netsurf), text (xterm/less), else reports no
+# handler. Keyboard: Backspace/Left up, arrows select, Return open, h hidden,
+# r refresh, q/Esc quit.
+build: |
+  "$CC" $CFLAGS $CPPFLAGS -std=gnu99 \
+    $(pkg-config --cflags xft fontconfig freetype2 x11) \
+    -o bl-files bl-files.c \
+    $LDFLAGS -static $(pkg-config --static --libs xft fontconfig freetype2 x11) \
+    -lpthread -lm
+  ls -l bl-files
+package: |
+  install -Dm755 bl-files "$PKGDIR/usr/bin/bl-files"
+  "$STRIP" "$PKGDIR/usr/bin/bl-files"
+  install -Dm644 "$PKGFILES/bl-files.desktop" "$PKGDIR/usr/share/applications/bl-files.desktop"
+size_budget_kb: 4096
