@@ -43,6 +43,11 @@ if [ "$method" = "sd-boot" ]; then
 	bootfiles="$out/bootfiles"
 	[ -d "$bootfiles" ] || { echo "mk-sd.sh: no $bootfiles (run make image first)" >&2; exit 1; }
 fi
+uboot_bootimg=""
+if [ "$method" = "uboot" ]; then
+	uboot_bootimg="$out/boot.img"
+	[ -s "$uboot_bootimg" ] || { echo "mk-sd.sh: no $uboot_bootimg (run make image first)" >&2; exit 1; }
+fi
 
 for t in sfdisk mkfs.vfat mkfs.ext3 losetup; do
 	command -v "$t" >/dev/null 2>&1 || { echo "mk-sd.sh: missing host tool: $t" >&2; exit 1; }
@@ -114,6 +119,16 @@ if [ -n "$bootfiles" ]; then
 	ls "$mnt"
 	umount "$mnt"
 	echo "-- bootfiles -> p1 (zImage + initramfs.cpio.gz + startup.txt)"
+fi
+# uboot (Motorola Backflip): U-Boot bootsel scans p1 FAT32 / and /boot
+# for *.img with an ANDROID! header and boots them via bootm. Put our
+# Android v0 boot.img at the p1 root.
+if [ -n "$uboot_bootimg" ]; then
+	mount "$p1" "$mnt"
+	cp "$uboot_bootimg" "$mnt/boot.img"
+	ls -l "$mnt/boot.img"
+	umount "$mnt"
+	echo "-- boot.img -> p1 (U-Boot bootsel)"
 fi
 rmdir "$mnt"
 if [ -n "$cleanup" ]; then

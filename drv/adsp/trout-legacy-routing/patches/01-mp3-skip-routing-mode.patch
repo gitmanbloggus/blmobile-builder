@@ -1,0 +1,20 @@
+--- a/arch/arm/mach-msm/qdsp5/audio_mp3.c	2026-11-12 17:35:39.129521102 -0500
++++ b/arch/arm/mach-msm/qdsp5/audio_mp3.c	2026-11-12 17:35:39.139731131 -0500
+@@ -278,7 +278,16 @@
+ 
+ 			case AUDPP_DEC_STATUS_INIT:
+ 				pr_info("decoder status: init \n");
+-				audpp_cmd_cfg_routing_mode(audio);
++				/* AMSS 6225 AUDPP has no ROUTING_MODE command:
++				 * it answers 0xffff and never sends ROUTING_ACK,
++				 * so playback stalls. Routing only matters for
++				 * PCM feedback (FTRT); for plain real-time play
++				 * configure the decoder directly, as the
++				 * pre-routing-mode driver did. */
++				if (audio->pcm_feedback)
++					audpp_cmd_cfg_routing_mode(audio);
++				else
++					audpp_cmd_cfg_adec_params(audio);
+ 				break;
+ 
+ 			case AUDPP_DEC_STATUS_CFG:

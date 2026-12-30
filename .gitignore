@@ -25,3 +25,6 @@ bpm
 builder/.config
 builder/Kconfig.board
 builder/Kconfig.pkgs
+
+# Crash/core dumps
+*.core

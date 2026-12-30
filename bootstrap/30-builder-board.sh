@@ -170,6 +170,28 @@ config BL_INITRAMFS_MB
 	range 2 16
 	default 8
 
+config BL_ROOTFS_OVERLAY
+	string "Extra rootfs overlay directories (space-separated)"
+	default ""
+	help
+	  Directories copied into the rootfs staging tree after packages,
+	  kernel modules and cleanup, in listed order (later directories
+	  override earlier ones). Relative paths are resolved from the
+	  repository root; absolute paths are allowed.
+	  board/<codename>/overlay/rootfs/ is always applied first if it
+	  exists, before these extra directories.
+
+config BL_INITRAMFS_OVERLAY
+	string "Extra initramfs overlay directories (space-separated)"
+	default ""
+	help
+	  Directories copied into the initramfs staging tree after /init,
+	  busybox, kernel modules and initramfs-extra, in listed order
+	  (later directories override earlier ones). Relative paths are
+	  resolved from the repository root; absolute paths are allowed.
+	  board/<codename>/overlay/initramfs/ is always applied first if it
+	  exists, before these extra directories.
+
 config BL_BOOT_IMG
 	bool "Build boot.img (mkbootimg)"
 	default y
@@ -265,31 +287,15 @@ config BL_WM_FLUXBOX
 	bool "fluxbox (>=64MB, openbox alternative)"
 	select BL_PKG_FLUXBOX
 
-config BL_WM_TOUCHWIZ
-	bool "twaero (TouchWiz 2 lookalike; needs gtk3, >=128MB)"
-	select BL_PKG_TWAERO
-	select BL_PKG_GTK3
-	select BL_PKG_LIBEPOXY
-	select BL_PKG_LIBXI
-	select BL_PKG_ATK
-	select BL_PKG_GDK_PIXBUF
-	select BL_PKG_CAIRO
-	select BL_PKG_PANGO
-	select BL_PKG_GLIB
-	select BL_PKG_HARFBUZZ
-	select BL_PKG_LIBXML2
-	select BL_PKG_LIBFFI
-	select BL_PKG_LIBJPEG
-	select BL_PKG_LIBPNG
-	select BL_PKG_FONTCONFIG
-	select BL_PKG_FREETYPE
+config BL_WM_THYMEWM
+	bool "thymewm (LVGL shell + direct fbdev/X11 WM)"
+	select BL_PKG_THYMEWM
 	help
-	  Touchscreen home-screen shell: Xlib SubstructureRedirect WM core
-	  plus a GTK3 shell in one process. The .wgt home-screen widgets are
-	  drawn by native cairo painters, not WebKit (which does not build
-	  for this target), so only the two local clock widgets render; the
-	  network ones show as icon tiles. A static GTK3 build is large --
-	  raise CONFIG_BL_ROOTFS_MB to match.
+	  Mobile-first window manager and LVGL home-screen shell. Runs
+	  natively on /dev/fb0 with evdev touch/keypad input (no Xorg
+	  needed for the shell); X11 apps use the offscreen X server
+	  handoff. Statically linked, ~5MB including the Crazy Home Lite
+	  theme, widgets and apps catalogue.
 
 endchoice
 
@@ -422,12 +428,28 @@ config BL_PKG_WIRELESS_TOOLS
 	bool "wireless-tools (iwconfig)"
 	default n
 
+config BL_PKG_IW
+	bool "iw (nl80211 Wi-Fi config)"
+	default n
+
+config BL_PKG_B43_FIRMWARE
+	bool "b43-firmware (BCM4325 WiFi LP-PHY)"
+	default n
+
+config BL_PKG_BCM4325_BT_FIRMWARE
+	bool "bcm4325-bt-firmware (BCM4325 Bluetooth HCD)"
+	default n
+
 config BL_PKG_E2FSPROGS
 	bool "e2fsprogs (fsck/mke2fs for SD root)"
 	default n
 
 config BL_PKG_BL_FBV
 	bool "bl-fbv (framebuffer image viewer)"
+	default n
+
+config BL_PKG_BL_SPLASH
+	bool "bl-splash (tiny framebuffer loading screen)"
 	default n
 
 config BL_PKG_LINUX_FIRMWARE
@@ -540,8 +562,8 @@ config BL_PKG_GTK3
 	bool "gtk3 (GTK+ 3.22, x11 backend, no a11y bridge)"
 	default n
 
-config BL_PKG_TWAERO
-	bool "twaero (TouchWiz 2 lookalike WM + shell)"
+config BL_PKG_THYMEWM
+	bool "thymewm (mobile X11 WM + LVGL shell)"
 	default n
 
 config BL_PKG_GTK2
@@ -1247,6 +1269,22 @@ done
 # Blobs + drv modules are gated by device.yml devices:/boards: lists (see bin/SPEC.md, drv/SPEC.md).
 echo "-- blobs/drivers resolved per device.yml + .config (modules need built kernel)"
 
+# Buildroot-style overlays: board/<board>/overlay/rootfs/ first, then
+# extra CONFIG_BL_ROOTFS_OVERLAY directories (space-separated). Relative
+# paths come from the repo root; later overlays override earlier ones.
+board_ov="$root/board/$board/overlay/rootfs"
+if [ -d "$board_ov" ]; then
+	echo "-- overlay $board_ov"
+	cp -a "$board_ov/." "$rfs/"
+fi
+extra_ov="$(sed -n 's/^CONFIG_BL_ROOTFS_OVERLAY="\(.*\)"/\1/p' "$config" | head -n1)"
+for ov in $extra_ov; do
+	case "$ov" in /*) ;; *) ov="$root/$ov" ;; esac
+	[ -d "$ov" ] || { echo "mkrootfs.sh: overlay not a directory: $ov" >&2; exit 1; }
+	echo "-- overlay $ov"
+	cp -a "$ov/." "$rfs/"
+done
+
 # Pack + size check against the board cap.
 tar -czf "$out/rootfs.tar.gz" -C "$out" rootfs
 size_kb="$(du -sk "$out/rootfs" | awk '{print $1}')"
@@ -1459,6 +1497,22 @@ sed "s|@ROOT@|$defroot|" "$here/initramfs/init" > "$stg/init"
 chmod 755 "$stg/init"
 for a in sh mount umount mdev switch_root sleep echo cat mknod dmesg ls grep tail; do
 	ln -sf busybox "$stg/bin/$a"
+done
+
+# Buildroot-style overlays: board/<board>/overlay/initramfs/ first, then
+# extra CONFIG_BL_INITRAMFS_OVERLAY directories (space-separated). Applied
+# last so an overlay can replace /init or add files anywhere in the image.
+board_ov="$root/board/$board/overlay/initramfs"
+if [ -d "$board_ov" ]; then
+	echo "mkinitramfs.sh: + overlay $board_ov"
+	cp -a "$board_ov/." "$stg/"
+fi
+extra_ov="$(sed -n 's/^CONFIG_BL_INITRAMFS_OVERLAY="\(.*\)"/\1/p' "$config" | head -n1)"
+for ov in $extra_ov; do
+	case "$ov" in /*) ;; *) ov="$root/$ov" ;; esac
+	[ -d "$ov" ] || { echo "mkinitramfs.sh: overlay not a directory: $ov" >&2; exit 1; }
+	echo "mkinitramfs.sh: + overlay $ov"
+	cp -a "$ov/." "$stg/"
 done
 
 (cd "$stg" && find . | cpio -o -H newc 2>/dev/null | gzip -9 > "$out/initramfs.cpio.gz")

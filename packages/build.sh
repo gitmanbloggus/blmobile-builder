@@ -1,7 +1,10 @@
 #!/bin/sh
 # packages/build.sh — build PKG.yml recipes into a bpm repo. POSIX sh.
-# Usage: build.sh [--arch <armv4t|armv5te|armv6>] [--repo <dir>] [--dry-run] <pkg...>
+# Usage: build.sh [--arch <armv4t|armv5te|armv6>] [--repo <dir>] [--dry-run] [--reuse] <pkg...>
 #        build.sh [--arch ...] vital            # build packages/vital set
+#        --reuse: for dependencies not named on the command line, unpack the
+#                 matching packed package from the repo into the staging
+#                 overlay instead of rebuilding it from source.
 # Env contract for recipe scripts: $SRC (extracted source), $PKGDIR (staging
 # rootfs-relative payload, or toolchain/host for host:true packages),
 # $CC/$CFLAGS/$LDFLAGS/$SYSROOT (toolchain/env.sh, or native cc for host),
@@ -17,7 +20,7 @@ root="$(cd "$here/.." && pwd)"
 bpm_pack="$root/bpm/packager/rawbin/packager.sh"
 bpm_index="$root/bpm/packager/rawbin/indexer.sh"
 
-arch="armv5te"; repo="$root/packages/repo"; dry=0
+arch="armv5te"; repo="$root/packages/repo"; dry=0; reuse=0
 pkgs=""; cc_ov=""; cflags_ov=""
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -26,11 +29,12 @@ while [ $# -gt 0 ]; do
 		--cc) cc_ov="$2"; shift 2 ;;
 		--cflags) cflags_ov="$2"; shift 2 ;;
 		--dry-run) dry=1; shift ;;
-		-*) echo "usage: build.sh [--arch A] [--repo D] [--cc CC] [--cflags FLAGS] [--dry-run] <pkg...|vital>" >&2; exit 1 ;;
+		--reuse) reuse=1; shift ;;
+		-*) echo "usage: build.sh [--arch A] [--repo D] [--cc CC] [--cflags FLAGS] [--reuse] [--dry-run] <pkg...|vital>" >&2; exit 1 ;;
 		*) pkgs="$pkgs $1"; shift ;;
 	esac
 done
-[ -n "$pkgs" ] || { echo "usage: build.sh [--arch A] [--repo D] <pkg...|vital>" >&2; exit 1; }
+[ -n "$pkgs" ] || { echo "usage: build.sh [--arch A] [--repo D] [--reuse] <pkg...|vital>" >&2; exit 1; }
 
 # expand 'vital' from packages/vital/README manifest (first column)
 expanded=""
@@ -45,6 +49,7 @@ for p in $pkgs; do
 	fi
 done
 pkgs="$expanded"
+reqpkgs=" $pkgs "
 
 # --- PKG.yml accessors (flat keys, [a, b] lists, 'key: |' literal blocks) ---
 pkg_get() { # <file> <key> -> scalar (first-colon split)
@@ -106,6 +111,12 @@ visit() {
 	for d in $(pkg_list depends "$root/packages/$1/PKG.yml"); do
 		visit "$d" || return 1
 	done
+	# Host tools (e.g. b43-fwcutter) can be named in makedepends too.
+	# Skip legacy *-host labels that have no recipe of their own.
+	for d in $(pkg_list makedepends "$root/packages/$1/PKG.yml"); do
+		[ -f "$root/packages/$d/PKG.yml" ] || continue
+		visit "$d" || return 1
+	done
 	order_busy="${order_busy% $1}"
 	case " $order_done " in *" $1 "*) : ;; *) order="$order $1"; order_done="$order_done $1" ;; esac
 }
@@ -128,6 +139,24 @@ build_one() {
 		[ "$a" = "any" ] || [ "$a" = "$arch" ] && ok=1
 	done
 	[ "$ok" -eq 1 ] || { echo "-- SKIP $p: arch [$parch] excludes $arch"; return 0; }
+
+	# --reuse: dependencies already packed in the target repo at this exact
+	# version are unpacked into the overlay instead of rebuilt from source.
+	# Explicitly requested packages are always rebuilt (so recipe edits
+	# with an unchanged version are not masked by a stale repo entry).
+	if [ "$reuse" -eq 1 ] && [ "$dry" -eq 0 ]; then
+		case "$reqpkgs" in
+			*" $p "*) : ;;
+			*)
+				rpkg="$repo/bpm-$BPM_ARCH/$name"
+				if [ -f "$rpkg/data.tar" ] && [ "$(cat "$rpkg/version" 2>/dev/null)" = "$bpmver" ]; then
+					echo "-- reuse $name $bpmver (already in repo)"
+					tar -xf "$rpkg/data.tar" -C "$overlay" || return 1
+					return 0
+				fi
+				;;
+		esac
+	fi
 
 	echo "== $name $bpmver [$arch] =="
 	[ "$dry" -eq 1 ] && { echo "-- dry-run: recipe parses OK (depends: $(pkg_list depends "$yml"))"; return 0; }

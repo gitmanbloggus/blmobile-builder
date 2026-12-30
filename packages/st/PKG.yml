@@ -1,0 +1,33 @@
+name: st
+version: 0.9.2
+release: 1
+desc: suckless simple terminal (Xft, UTF-8), also installed as xterm for Terminal=true desktop entries
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: https://dl.suckless.org/st/st-0.9.2.tar.gz
+sha256: 6b215d4f472b21d6232f30f221117a777e24bcfee68955ddefb7426467f9494b
+depends: [libxft, fontconfig, freetype, libx11, font-dejavu-mono]
+makedepends: []
+# Desktop entries with Terminal=true run "xterm -e <cmd>", and
+# st takes the same -e, so /usr/bin/xterm is a symlink to st. The shell
+# inside gets LANG=C.UTF-8 (musl's UTF-8 locale) so btop picks its
+# UTF-8 drawing set. Font: DejaVu Sans Mono 9px gives 53x40 portrait and
+# 88x26 landscape on the 320x480 panel (btop wants 80x24, so rotate).
+build: |
+  sed -i -e 's|^static char \*font = .*|static char *font = "DejaVu Sans Mono:pixelsize=9:antialias=true:autohint=false";|' \
+    -e 's|^char \*termname = .*|char *termname = "xterm-256color";|' \
+    -e 's|^static int borderpx = .*|static int borderpx = 0;|' config.def.h
+  cp config.def.h config.h
+  "$CC" $CFLAGS $CPPFLAGS -std=c99 -D_XOPEN_SOURCE=600 -DVERSION='"0.9.2"' \
+    $(pkg-config --cflags xft fontconfig freetype2) \
+    -o st st.c x.c $LDFLAGS -static $(pkg-config --static --libs xft fontconfig freetype2) -lutil -lm
+  ls -l st
+package: |
+  install -Dm755 st "$PKGDIR/usr/bin/st"
+  "$STRIP" "$PKGDIR/usr/bin/st"
+  ln -s st "$PKGDIR/usr/bin/xterm"
+  install -Dm755 "$PKGFILES/st-utf8" "$PKGDIR/usr/bin/st-utf8"
+  install -Dm755 "$PKGFILES/btop-term" "$PKGDIR/usr/bin/btop-term"
+  install -Dm644 "$PKGFILES/st.desktop" "$PKGDIR/usr/share/applications/st.desktop"
+  install -Dm644 "$PKGFILES/btop.desktop" "$PKGDIR/usr/share/applications/btop.desktop"
+size_budget_kb: 2048

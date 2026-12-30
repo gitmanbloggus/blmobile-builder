@@ -1,6 +1,6 @@
 name: musl
 version: 1.1.24
-release: 1
+release: 2
 desc: musl libc runtime staged from the pinned toolchain
 license: MIT
 # armv6 (ARM11 highest tier) excluded on purpose: ARM11 boards use period
@@ -20,8 +20,9 @@ package: |
   libdir="$(dirname "$libc")"
   mkdir -p "$PKGDIR/lib"
   cp "$libc" "$PKGDIR/lib/"
-  for ld in "$libdir"/ld-musl-*.so.1; do
-    [ -e "$ld" ] && cp -P "$ld" "$PKGDIR/lib/"
-  done
-  true
+  # The dynamic loader is a symlink to /lib/libc.so. Create it directly:
+  # the toolchain's copy is an absolute link, so testing it with -e follows
+  # it to the BUILD HOST's /lib/libc.so and silently drops the loader when
+  # the host has none (then every dynamic binary is "not found" on device).
+  ln -sf /lib/libc.so "$PKGDIR/lib/ld-musl-arm.so.1"
 size_budget_kb: 1024

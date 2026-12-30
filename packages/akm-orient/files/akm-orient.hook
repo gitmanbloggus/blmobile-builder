@@ -1,0 +1,4 @@
+#!/bin/sh
+# Called by akm-orient: $1 = normal|left|right|inverted.
+# Rotates the X screen and the touchscreen together (xf86-video-msm >= 0010).
+DISPLAY=${DISPLAY:-:0} exec /usr/bin/xrotate "$1"

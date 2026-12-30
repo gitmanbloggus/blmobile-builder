@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Music
+Comment=Touch music player (MP3 via HTC Dream ADSP audio)
+Exec=bl-music
+Icon=audio-x-generic
+StartupWMClass=BlMusic

@@ -1,0 +1,19 @@
+#!/bin/sh
+# Touch-friendly NetSurf launcher (SDL/X11 surface via libnsfb).
+# Auto-sizes to the X display so it fits ThymeWM's app surface in both
+# portrait and landscape; the frontend patches provide big toolbar buttons,
+# touch-drag scrolling and a finger-sized on-screen keyboard.
+mkdir -p "$HOME/.netsurf"
+url="$1"
+if [ -z "$url" ]; then
+	url="file:///usr/share/netsurf/start.html"
+fi
+exec /usr/bin/netsurf-fb \
+	--enable_javascript 1 \
+	--fb_osk 0 \
+	--fb_toolbar_size 44 \
+	--fb_toolbar_layout bfru \
+	--fb_furniture_size 28 \
+	--toolbar_status_size 7500 \
+	-f sdl -b 16 \
+	"$url"

@@ -26,7 +26,9 @@ done
 case "$arch" in
 	armv4t)  tc=gcc-4.9-musl-armv4t;      repoch=arm32l ;;
 	armv5te) tc=gcc-4.9-musl-armv5te;     repoch=arm32l ;;
-	armv6)   tc=gcc-4.4-arm-linux-gnueabi; repoch=arm32 ;;
+	# armv6 shared/dynamic packages must match the device musl 1.1.24 ABI;
+	# gcc-13-musl-armv6 (musl 1.2.5) is for static-only builds.
+	armv6)   tc=gcc-13-musl1124-armv6;     repoch=arm32 ;;
 	*) echo "env.sh: unknown arch $arch (want armv4t|armv5te|armv6)" >&2; exit 1 ;;
 esac
 
@@ -34,6 +36,8 @@ esac
 case "$tc" in
 	gcc-4.9-musl-armv4t)     target=arm-linux-musleabi;  cflags="-Os -march=armv4t -msoft-float -marm -mthumb-interwork" ;;
 	gcc-4.9-musl-armv5te)    target=arm-linux-musleabi;  cflags="-Os -march=armv5te -mtune=arm926ej-s -msoft-float -marm" ;;
+	gcc-13-musl-armv6)       target=arm-linux-musleabi;  cflags="-Os -march=armv6 -mfloat-abi=soft -marm" ;;
+	gcc-13-musl1124-armv6)   target=arm-linux-musleabi;  cflags="-Os -march=armv6 -mfloat-abi=soft -marm" ;;
 	gcc-4.4-arm-linux-gnueabi) target=arm-linux-gnueabi; cflags="-Os -march=armv6 -msoft-float -marm" ;;
 esac
 

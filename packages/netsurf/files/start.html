@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thyme Browser</title>
+<style>
+html, body { margin: 0; padding: 0; background: #0d1014; color: #e6edf3;
+  font-family: sans-serif; }
+.wrap { padding: 14px; }
+h1 { margin: 0 0 4px 0; font-size: 24px; color: #33b5e5; }
+.sub { margin: 0 0 14px 0; color: #93a4b5; font-size: 13px; }
+.tile { display: block; margin: 0 0 10px 0; padding: 16px 14px;
+  background: #1b232c; color: #e6edf3; text-decoration: none;
+  border: 1px solid #33404d; border-radius: 10px; }
+.tile b { display: block; font-size: 19px; margin-bottom: 3px; color: #ffffff; }
+.tile span { color: #93a4b5; font-size: 13px; }
+#js { margin-top: 12px; padding: 10px; border-radius: 8px;
+  background: #12251a; color: #8ee6a8; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Thyme Browser</h1>
+<p class="sub">NetSurf + Duktape JavaScript</p>
+<a class="tile" href="file:///usr/share/netsurf/welcome.html">
+  <b>NetSurf welcome</b><span>Local browser test page</span></a>
+<a class="tile" href="https://example.com/">
+  <b>Example.com</b><span>Simple HTTPS connectivity check</span></a>
+<a class="tile" href="https://lite.duckduckgo.com/lite/">
+  <b>DuckDuckGo Lite</b><span>Lightweight web search</span></a>
+<a class="tile" href="https://en.m.wikipedia.org/">
+  <b>Wikipedia Mobile</b><span>Reference pages</span></a>
+<div id="js">JavaScript: checking...</div>
+</div>
+<script type="text/javascript">
+var el = document.getElementById('js');
+try {
+  var d = new Date();
+  el.innerHTML = 'JavaScript ready (Duktape): ' + d.toString();
+} catch (e) {
+  el.innerHTML = 'JavaScript error: ' + e;
+}
+</script>
+</body>
+</html>

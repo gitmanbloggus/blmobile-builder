@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=btop
+Comment=Resource monitor (CPU, memory, GPU)
+Exec=btop-term
+Icon=utilities-system-monitor
+StartupWMClass=st-256color

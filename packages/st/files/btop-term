@@ -1,0 +1,4 @@
+#!/bin/sh
+# btop in st. 7px DejaVu Sans Mono is exactly 80 columns on the 320px
+# portrait panel, the minimum btop lays out in.
+exec st-utf8 -f "DejaVu Sans Mono:pixelsize=7:antialias=true" -e btop --force-utf "$@"

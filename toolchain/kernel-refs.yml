@@ -32,3 +32,21 @@ kernels:
     fragment: toolchain/configs/qsd8250-leo.config
     headers_pkg: linux-headers-2.6.32-leo
     note: htc-hd2 (leo/QSD8250) bring-up ref, unverified. Pin to a tested SHA on first boot; 2.6.32 builds with the armv6 userland cross (gcc 4.4), no AOSP prebuilt needed. Same timeconst.pl host patch as trout.
+  - id: trout-7.4-mainline
+    kind: local
+    dir: ../htcdreamfulldriverdecomp/dream-mainline
+    build: build.sh
+    image: out/zImage-dtb
+    modules_root: out/root
+    initramfs_extra: bin/keymap-load bin/reboot-bootloader etc/keymap.tab
+    headers_pkg: none
+    note: Mainline 7.4-rc2 port (branch htc-dream of dream-mainline/linux-mainline, not yet published). kind local = built by that tree's own build.sh (GCC 13 musl, appended DTB), staged as-is; dir is relative to this repo and overridable with DREAM_MAINLINE=. Used by the htc-dream/mainline variant only (selected by CONFIG_BL_KERNEL_REF; device.yml stays on 2.6.32). Hardware-booted 2026-11-14 to blmobile from SD p3.
+  - id: motus-7.4-mainline
+    kind: local
+    dir: ../htcdreamfulldriverdecomp/backflip/mainline
+    build: build.sh
+    image: out/zImage-dtb
+    modules_root: out/root
+    initramfs_extra: bin/keymap-load bin/reboot-bootloader etc/keymap.tab etc/keymap-motus.tab
+    headers_pkg: none
+    note: Mainline 7.4-rc2 port for the Motorola Backflip (motus/MSM7201A), built by the sibling backflip tree sharing dream-mainline's build-dream tree (SRC/OUT). Appended qcom-msm7201a-motorola-motus DTB; matching modules and keymap helpers stage from backflip/mainline/out/root. U-Boot bootsel loads the Android v0 boot.img from SD p1 / or /boot (see board/SPEC.md uboot contract).

@@ -127,6 +127,12 @@ visit() {
 	for d in $(pkg_list depends "$root/packages/$1/PKG.yml"); do
 		visit "$d" || return 1
 	done
+	# Host tools (e.g. b43-fwcutter) can be named in makedepends too.
+	# Skip legacy *-host labels that have no recipe of their own.
+	for d in $(pkg_list makedepends "$root/packages/$1/PKG.yml"); do
+		[ -f "$root/packages/$d/PKG.yml" ] || continue
+		visit "$d" || return 1
+	done
 	order_busy="${order_busy% $1}"
 	case " $order_done " in *" $1 "*) : ;; *) order="$order $1"; order_done="$order_done $1" ;; esac
 }

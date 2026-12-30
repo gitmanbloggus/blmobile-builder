@@ -72,12 +72,32 @@ config BL_PKG_WIRELESS_TOOLS
 	bool "wireless-tools (iwconfig)"
 	default n
 
+config BL_PKG_IW
+	bool "iw (nl80211 Wi-Fi config)"
+	default n
+
+config BL_PKG_B43_FIRMWARE
+	bool "b43-firmware (BCM4325 WiFi LP-PHY)"
+	default n
+
+config BL_PKG_BCM4325_BT_FIRMWARE
+	bool "bcm4325-bt-firmware (BCM4325 Bluetooth HCD)"
+	default n
+
+config BL_PKG_MOTUS_BT
+	bool "motus-bt (Backflip Bluetooth power and status)"
+	default n
+
 config BL_PKG_E2FSPROGS
 	bool "e2fsprogs (fsck/mke2fs for SD root)"
 	default n
 
 config BL_PKG_BL_FBV
 	bool "bl-fbv (framebuffer image viewer)"
+	default n
+
+config BL_PKG_BL_SPLASH
+	bool "bl-splash (tiny framebuffer loading screen)"
 	default n
 
 config BL_PKG_LINUX_FIRMWARE
@@ -190,8 +210,8 @@ config BL_PKG_GTK3
 	bool "gtk3 (GTK+ 3.22, x11 backend, no a11y bridge)"
 	default n
 
-config BL_PKG_TWAERO
-	bool "twaero (TouchWiz 2 lookalike WM + shell)"
+config BL_PKG_THYMEWM
+	bool "thymewm (mobile X11 WM + LVGL shell)"
 	default n
 
 config BL_PKG_GTK2
@@ -383,6 +403,128 @@ config BL_PKG_XSERVER
 config BL_PKG_XF86_VIDEO_MSM
 	bool "xf86-video-msm (MSM framebuffer DDX for Xorg)"
 	default n
+
+config BL_PKG_HGL_COMPAT
+	bool "hgl-compat (Adreno 130 GLES1/EGL via the stock libhgl.so; Dream)"
+	default n
+	help
+	  libEGL.so.1 + libGLESv1_CM.so.1 that load the proprietary libhgl.so
+	  (not shipped: install it to /usr/lib/hgl/) on top of adreno130.ko.
+
+config BL_PKG_DREAM_AUDIO
+	bool "dream-audio (HTC Dream ADSP audio: routing, acoustic tables, DSP MP3; Dream)"
+	default n
+	help
+	  dream-route / dream-acoustic / dream-mp3 / dream-tone + an rc.local.d
+	  hook that routes output like stock Android at boot. The acoustic
+	  upload runs the proprietary libhtc_acoustic.so + AudioPara4.csv
+	  (not shipped: copy them from your ROM to /system/lib and /system/etc).
+	  Needs the drv/adsp/trout-legacy-routing kernel patch.
+
+config BL_PKG_AKM_ORIENT
+	bool "akm-orient (HTC Dream screen auto-rotation from the AK8976A; Dream)"
+	default n
+	select BL_PKG_LIBXRANDR
+	select BL_PKG_LIBXI
+	help
+	  akm-orient reads the accelerometer through /dev/akm8976_daemon and
+	  runs xrotate (RandR rotation + evdev touch matrix) when the phone
+	  turns. Started from rc.local.d; idle until display :0 exists.
+	  Needs xf86-video-msm patch 0010 and adreno130.ko with ioctl 0x81.
+	  Touch /etc/akm-orient.disable to turn it off.
+
+config BL_PKG_DREAM_MEDIA
+	bool "dream-media (HTC Dream hardware video: dream-play MP4 player, dream-vdec; Dream)"
+	default n
+	select BL_PKG_DREAM_AUDIO
+	help
+	  dream-play plays MP4/3GP (H.264 Baseline + MP3) with the H.264 decode
+	  on the ADSP VIDEOTASK, colour conversion/scaling/rotation on the MDP
+	  and audio on the ADSP MP3 decoder, synced to the audio clock.
+	  dream-vdec decodes a raw .264 (dump frames / show on fb0). No blobs.
+
+config BL_PKG_BTOP
+	bool "btop (resource monitor with Adreno 130 GPU usage; armv6)"
+	default n
+	help
+	  Static C++20 build from the modern toolchain
+	  (toolchain/build-toolchain-modern.sh). Shows GPU usage from
+	  adreno130.ko's /proc/adreno130.
+
+config BL_PKG_FONT_DEJAVU_MONO
+	bool "font-dejavu-mono (DejaVu Sans Mono + Sans TTF: box drawing, braille)"
+	default n
+	select BL_PKG_FONTCONFIG
+
+config BL_PKG_ST
+	bool "st (suckless terminal, Xft/UTF-8; also /usr/bin/xterm)"
+	default n
+	select BL_PKG_LIBXFT
+	select BL_PKG_FONTCONFIG
+	select BL_PKG_FREETYPE
+	select BL_PKG_FONT_DEJAVU_MONO
+	help
+	  Desktop entries with Terminal=true run "xterm -e <cmd>";
+	  st takes the same -e. Ships st-utf8 (LANG=C.UTF-8) and btop-term
+	  (btop at 80 columns) with desktop entries for Terminal and btop.
+
+config BL_PKG_MBEDTLS
+	bool "mbedtls (small TLS library, static)"
+	default n
+
+config BL_PKG_CURL
+	bool "curl (libcurl + curl, HTTP/HTTPS via mbedtls)"
+	default n
+	select BL_PKG_MBEDTLS
+	select BL_PKG_ZLIB
+	select BL_PKG_CA_CERTIFICATES
+
+config BL_PKG_SDL_IMAGE
+	bool "sdl-image (SDL_image 1.2, PNG/JPEG)"
+	default n
+	select BL_PKG_SDL
+
+config BL_PKG_SDL_MIXER
+	bool "sdl-mixer (SDL_mixer 1.2, WAV only)"
+	default n
+	select BL_PKG_SDL
+
+config BL_PKG_NETSURF
+	bool "netsurf (touch-friendly web browser, SDL/X11 + Duktape JS)"
+	default n
+	select BL_PKG_SDL
+	select BL_PKG_CURL
+	select BL_PKG_FONT_DEJAVU_MONO
+	help
+	  Static NetSurf 3.11 (libnsfb SDL/X11 surface, freetype fonts, curl +
+	  mbedtls, Duktape JS) with a touch-friendly frontend: large toolbar,
+	  finger-sized on-screen keyboard and drag scrolling. HTTPS needs a
+	  correct clock: certificates fail as not-yet-valid while the phone
+	  thinks it is 2008.
+
+config BL_PKG_BL_MUSIC
+	bool "bl-music (touch X11 music player, MP3 via Dream ADSP)"
+	default n
+	select BL_PKG_LIBXFT
+	select BL_PKG_FONTCONFIG
+	select BL_PKG_FREETYPE
+	select BL_PKG_FONT_DEJAVU_MONO
+	help
+	  Static Xlib/Xft touch music player (runs under Xorg, including
+	  ThymeWM's offscreen X handoff). Scans ~/Music and common sdcard
+	  Music directories, plays MP3 through dream-audio's dream-mp3 on
+	  the HTC Dream ADSP, with touch scrolling, transport controls,
+	  live volume and speaker/headset toggle. On boards without the
+	  ADSP decoder the UI still runs and shows an audio-unavailable note.
+
+config BL_PKG_SUPERTUX
+	bool "supertux (SuperTux Milestone 1 / 0.1.3, scaled to the panel)"
+	default n
+	select BL_PKG_SDL_IMAGE
+	select BL_PKG_SDL_MIXER
+	help
+	  The 640x480 game screen is scaled to fit (320x240 portrait,
+	  426x320 landscape). Silent: SDL audio is the dummy driver.
 
 config BL_PKG_XF86_INPUT_EVDEV
 	bool "xf86-input-evdev (touchscreen/keyboard/trackball)"

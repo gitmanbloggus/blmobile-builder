@@ -1,0 +1,32 @@
+name: btop
+version: 1.4.5
+release: 2
+desc: Resource monitor (CPU, memory, disks, network, processes) with Adreno 130 GPU usage
+license: Apache-2.0
+# C++20: needs the modern toolchain (toolchain/build-toolchain-modern.sh,
+# GCC 13 + musl 1.2.5). Linked statically, so it does not depend on the
+# device's musl 1.1.24 or a libstdc++. ARMv6 (ARM11) only.
+arch: [armv6]
+source: https://github.com/aristocratos/btop/archive/refs/tags/v1.4.5.tar.gz
+sha256: 0ffe03d3e26a3e9bbfd5375adf34934137757994f297d6b699a46edd43c3fc02
+depends: []
+makedepends: []
+# patches/0001-adreno130-gpu.patch: GPU backend reading /proc/adreno130
+# (adreno130.ko usage stats, measured between driver calls).
+build: |
+  tc="${PKGFILES%/packages/*}/toolchain/prefix/gcc-13-musl-armv6/bin"
+  [ -x "$tc/arm-linux-musleabi-g++" ] || { echo "btop: build toolchain/build-toolchain-modern.sh first" >&2; exit 1; }
+  # GPU_SUPPORT pulls in the Intel/NVIDIA/AMD backends too: NVIDIA/AMD are
+  # dlopen()ed (absent here, static dlopen just fails), Intel's sources must
+  # compile (INTEL_GPU_SUPPORT) and find no i915. Adreno comes from the patch.
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1) \
+    CXX="$tc/arm-linux-musleabi-g++" CC="$tc/arm-linux-musleabi-gcc" \
+    ARCH=arm PLATFORM=Linux STATIC=true GPU_SUPPORT=true INTEL_GPU_SUPPORT=true \
+    OPTFLAGS="-Os -march=armv6 -mfloat-abi=soft -marm" \
+    ADDFLAGS="-latomic" VERBOSE=true
+  "$tc/arm-linux-musleabi-strip" bin/btop
+package: |
+  install -Dm755 bin/btop "$PKGDIR/usr/bin/btop"
+  mkdir -p "$PKGDIR/usr/share/btop"
+  cp -r themes "$PKGDIR/usr/share/btop/"
+size_budget_kb: 4096

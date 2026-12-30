@@ -1,0 +1,25 @@
+name: akm-orient
+version: 0.1.0
+release: 1
+desc: Screen auto-rotation for the HTC Dream (AK8976A accelerometer -> RandR + touch)
+license: MIT
+# Dream only (AK8976A + xf86-video-msm patch 0010 + adreno130.ko ioctl 0x81)
+arch: [armv5te, armv6]
+source: local
+sha256: skip
+depends: [libx11, libxrandr, libxi, libxrender, libxext]
+makedepends: []
+build: |
+  # Sources are synced from htcdreamfulldriverdecomp/sensors.
+  # akm-orient reads the raw accelerometer via /dev/akm8976_daemon (no akmd);
+  # xrotate sets the RandR rotation + evdev touch matrix in one call.
+  "$CC" $CFLAGS $LDFLAGS -std=gnu99 -Os -o akm-orient akm-orient.c
+  "$CC" $CFLAGS $LDFLAGS -std=gnu99 -Os -o xrotate xrotate.c \
+    -lXi -lXrandr -lXrender -lXext -lX11 -lxcb -lXau -lXdmcp -lpthread
+  ls -l akm-orient xrotate
+package: |
+  install -Dm755 akm-orient "$PKGDIR/usr/bin/akm-orient"
+  install -Dm755 xrotate "$PKGDIR/usr/bin/xrotate"
+  install -Dm755 akm-orient.hook "$PKGDIR/etc/akm-orient.hook"
+  install -Dm755 50-akm-orient.sh "$PKGDIR/etc/rc.local.d/50-akm-orient.sh"
+size_budget_kb: 1536

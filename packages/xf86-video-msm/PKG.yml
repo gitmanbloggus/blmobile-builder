@@ -1,6 +1,6 @@
 name: xf86-video-msm
 version: 1.1.0+git20100122
-release: 1
+release: 6
 desc: MSM framebuffer DDX for Xorg (ARM11 no-neon build, DRI off)
 license: MIT
 arch: [armv4t, armv5te, armv6]
@@ -15,12 +15,15 @@ build: |
   # patches/0004). MSM kernel headers come vendored (files/), not from a
   # kernel tree — we have no trout source tree.
   cp "$PKGFILES/no-neon-memsets.c" ./src/
+  # neon-compat.h: C stand-ins for the last NEON load/store intrinsics.
+  cp "$PKGFILES/neon-compat.h" ./src/
   autoreconf -fi -I "$OVERLAY/usr/share/aclocal"
-  export CFLAGS="$CFLAGS -Wno-error"
+  export CFLAGS="$CFLAGS -Wno-error -std=gnu99 -include $PWD/src/neon-compat.h"
   ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --disable-dri --disable-dri2 --with-kernel-headers="$PKGFILES" CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 package: |
   make install DESTDIR="$PKGDIR"
   rm -rf "$PKGDIR/usr/share/man"
   install -Dm644 "$PKGFILES/xorg.conf" "$PKGDIR/etc/X11/xorg.conf"
+  install -Dm755 "$PKGFILES/input-names.sh" "$PKGDIR/etc/rc.local.d/05-input-names.sh"
 size_budget_kb: 2048

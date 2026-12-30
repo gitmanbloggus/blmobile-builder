@@ -1,0 +1,20 @@
+android-msm kernels name the framebuffer just "msmfb" (no MDP/panel
+suffix), which the quic-era probe rejects. Treat it as MDP 2.2 / MSM7201A.
+
+--- a/src/msm-driver.c	2026-11-11 15:39:48.741780306 -0500
++++ b/src/msm-driver.c	2026-11-11 15:39:48.751367546 -0500
+@@ -410,6 +410,14 @@
+    /* Parse the ID and figure out what version of the MDP and what
+     * panel ID we have */
+ 
++   /* android-msm kernels (trout 2.6.29/2.6.32) report a bare "msmfb" with
++    * no MDP/panel suffix; that driver only exists for MDP 2.2 (MSM7201A). */
++   if (!strcmp(pMsm->fixed_info.id, "msmfb")) {
++      mdpver = 22;
++      panelid = 0;
++      xf86DrvMsg(pScrn->scrnIndex, X_INFO,
++		 "fb id \"msmfb\" (android-msm kernel): assuming MDP 2.2 / MSM7201A\n");
++   } else
+    if (sscanf(pMsm->fixed_info.id, "msmfb%d_%x", &mdpver, &panelid) < 2) {
+ 
+       xf86DrvMsg(pScrn->scrnIndex, X_ERROR,

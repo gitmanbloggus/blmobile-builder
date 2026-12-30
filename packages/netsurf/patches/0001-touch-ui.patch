@@ -1,0 +1,809 @@
+--- a/netsurf/frontends/framebuffer/gui.c
++++ b/netsurf/frontends/framebuffer/gui.c
+@@ -24,6 +24,7 @@
+ #include <stdbool.h>
+ #include <stdlib.h>
+ #include <nsutils/time.h>
++#include <X11/Xlib.h>
+ 
+ #include <libnsfb.h>
+ #include <libnsfb_plot.h>
+@@ -92,6 +93,10 @@
+ 	int button;
+ 	int x;
+ 	int y;
++	int vx;
++	int vy;
++	int last_x;
++	int last_y;
+ 	bool grabbed_pointer;
+ } gui_drag;
+ 
+@@ -489,13 +494,20 @@
+ 	febpp = 32;
+ 
+ 	fewidth = nsoption_int(window_width);
+-	if (fewidth <= 0) {
+-		fewidth = 800;
+-	}
+ 	feheight = nsoption_int(window_height);
+-	if (feheight <= 0) {
+-		feheight = 600;
++	if (fewidth <= 0 || feheight <= 0) {
++		/* Under ThymeWM's offscreen X server the app surface is the
++		 * display; fill it exactly (accounts for status bar/rotation). */
++		Display *xd = XOpenDisplay(NULL);
++		if (xd != NULL) {
++			int scr = DefaultScreen(xd);
++			if (fewidth <= 0) fewidth = DisplayWidth(xd, scr);
++			if (feheight <= 0) feheight = DisplayHeight(xd, scr);
++			XCloseDisplay(xd);
++		}
+ 	}
++	if (fewidth <= 0) fewidth = 320;
++	if (feheight <= 0) feheight = 480;
+ 
+ 	if ((nsoption_charp(homepage_url) != NULL) && 
+ 	    (nsoption_charp(homepage_url)[0] != '\0')) {
+@@ -679,6 +691,8 @@
+ 			gui_drag.button = 1;
+ 			gui_drag.x = x;
+ 			gui_drag.y = y;
++			gui_drag.vx = gui_drag.last_x = cbi->x;
++			gui_drag.vy = gui_drag.last_y = cbi->y;
+ 			break;
+ 
+ 		case NSFB_KEY_MOUSE_3:
+@@ -688,6 +702,8 @@
+ 			gui_drag.button = 2;
+ 			gui_drag.x = x;
+ 			gui_drag.y = y;
++			gui_drag.vx = gui_drag.last_x = cbi->x;
++			gui_drag.vy = gui_drag.last_y = cbi->y;
+ 			break;
+ 
+ 		case NSFB_KEY_MOUSE_4:
+@@ -814,30 +830,32 @@
+ 	int y = cbi->y + bwidget->scrolly;
+ 
+ 	if (gui_drag.state == GUI_DRAG_PRESSED &&
+-			(abs(x - gui_drag.x) > 5 ||
+-			 abs(y - gui_drag.y) > 5)) {
+-		/* Drag started */
+-		if (gui_drag.button == 1) {
+-			browser_window_mouse_click(gw->bw,
+-					BROWSER_MOUSE_DRAG_1,
+-					gui_drag.x, gui_drag.y);
+-		} else {
+-			browser_window_mouse_click(gw->bw,
+-					BROWSER_MOUSE_DRAG_2,
+-					gui_drag.x, gui_drag.y);
+-		}
+-		gui_drag.grabbed_pointer = fbtk_tgrab_pointer(widget);
++			(abs(cbi->x - gui_drag.vx) > 8 ||
++			 abs(cbi->y - gui_drag.vy) > 8)) {
++		/* Touch drag scrolls the page instead of selecting text. */
+ 		gui_drag.state = GUI_DRAG_DRAG;
++		gui_drag.last_x = cbi->x;
++		gui_drag.last_y = cbi->y;
++		gui_drag.grabbed_pointer = fbtk_tgrab_pointer(widget);
++		/* Cancel the pending press/click in the page. */
++		browser_window_mouse_click(gw->bw,
++				gui_drag.button == 1 ? BROWSER_MOUSE_DRAG_1
++						     : BROWSER_MOUSE_DRAG_2,
++				gui_drag.x, gui_drag.y);
++		browser_window_mouse_track(gw->bw, 0, x, y);
++		return 0;
+ 	}
+ 
+ 	if (gui_drag.state == GUI_DRAG_DRAG) {
+-		/* set up mouse state */
+-		mouse |= BROWSER_MOUSE_DRAG_ON;
+-
+-		if (gui_drag.button == 1)
+-			mouse |= BROWSER_MOUSE_HOLDING_1;
+-		else
+-			mouse |= BROWSER_MOUSE_HOLDING_2;
++		int dx = cbi->x - gui_drag.last_x;
++		int dy = cbi->y - gui_drag.last_y;
++		gui_drag.last_x = cbi->x;
++		gui_drag.last_y = cbi->y;
++		if (dy != 0)
++			widget_scroll_y(gw, -dy, false);
++		if (dx != 0)
++			widget_scroll_x(gw, -dx, false);
++		return 0;
+ 	}
+ 
+ 	browser_window_mouse_track(gw->bw, mouse, x, y);
+@@ -1128,6 +1146,14 @@
+ 	return 0;
+ }
+ 
++static int
++toolbar_item_width(int toolbar_height, int padding)
++{
++	int w = toolbar_height - (padding * 2);
++	if (w < 32) w = 32;
++	return w;
++}
++
+ /* close browser window icon click routine */
+ static int
+ fb_close_click(fbtk_widget_t *widget, fbtk_callback_info *cbi)
+@@ -1240,6 +1266,7 @@
+ {
+ 	fbtk_widget_t *toolbar;
+ 	fbtk_widget_t *widget;
++	int btn_w = toolbar_item_width(toolbar_height, padding);
+ 
+ 	int xpos; /* The position of the next widget. */
+ 	int xlhs = 0; /* extent of the left hand side widgets */
+@@ -1292,9 +1319,9 @@
+ 		case 'b': /* back */
+ 			widget = fbtk_create_button(toolbar, 
+ 						    (xdir == 1) ? xpos : 
+-						     xpos - left_arrow.width, 
++						     xpos - btn_w, 
+ 						    padding, 
+-						    left_arrow.width, 
++						    btn_w, 
+ 						    -padding, 
+ 						    frame_col, 
+ 						    &left_arrow, 
+@@ -1306,9 +1333,9 @@
+ 		case 'l': /* local history */
+ 			widget = fbtk_create_button(toolbar,
+ 						    (xdir == 1) ? xpos : 
+-						     xpos - history_image.width,
++						     xpos - btn_w,
+ 						    padding,
+-						    history_image.width,
++						    btn_w,
+ 						    -padding,
+ 						    frame_col,
+ 						    &history_image,
+@@ -1320,9 +1347,9 @@
+ 		case 'f': /* forward */
+ 			widget = fbtk_create_button(toolbar,
+ 						    (xdir == 1)?xpos : 
+-						     xpos - right_arrow.width,
++						     xpos - btn_w,
+ 						    padding,
+-						    right_arrow.width,
++						    btn_w,
+ 						    -padding,
+ 						    frame_col,
+ 						    &right_arrow,
+@@ -1334,9 +1361,9 @@
+ 		case 'c': /* close the current window */
+ 			widget = fbtk_create_button(toolbar,
+ 						    (xdir == 1)?xpos : 
+-						     xpos - stop_image_g.width,
++						     xpos - btn_w,
+ 						    padding,
+-						    stop_image_g.width,
++						    btn_w,
+ 						    -padding,
+ 						    frame_col,
+ 						    &stop_image_g,
+@@ -1348,9 +1375,9 @@
+ 		case 's': /* stop  */
+ 			widget = fbtk_create_button(toolbar,
+ 						    (xdir == 1)?xpos : 
+-						     xpos - stop_image.width,
++						     xpos - btn_w,
+ 						    padding,
+-						    stop_image.width,
++						    btn_w,
+ 						    -padding,
+ 						    frame_col,
+ 						    &stop_image,
+@@ -1362,9 +1389,9 @@
+ 		case 'r': /* reload */
+ 			widget = fbtk_create_button(toolbar,
+ 						    (xdir == 1)?xpos : 
+-						     xpos - reload.width,
++						     xpos - btn_w,
+ 						    padding,
+-						    reload.width,
++						    btn_w,
+ 						    -padding,
+ 						    frame_col,
+ 						    &reload,
+@@ -1376,9 +1403,9 @@
+ 		case 't': /* throbber/activity indicator */
+ 			widget = fbtk_create_bitmap(toolbar,
+ 						    (xdir == 1)?xpos : 
+-						     xpos - throbber0.width,
++						     xpos - btn_w,
+ 						    padding,
+-						    throbber0.width,
++						    btn_w,
+ 						    -padding,
+ 						    frame_col, 
+ 						    &throbber0);
+@@ -1470,6 +1497,7 @@
+ 	int xdir = 1; /* the direction of movement + or - 1 */
+ 	const char *itmtype; /* type of the next item */
+ 	int x = 0, y = 0, w = 0, h = 0;
++	int btn_w = toolbar_item_width(toolbar_height, padding);
+ 
+ 	if (gw->toolbar == NULL) {
+ 		return;
+@@ -1499,57 +1527,57 @@
+ 		switch (*itmtype) {
+ 		case 'b': /* back */
+ 			widget = gw->back;
+-			x = (xdir == 1) ? xpos : xpos - left_arrow.width;
++			x = (xdir == 1) ? xpos : xpos - btn_w;
+ 			y = padding;
+-			w = left_arrow.width;
++			w = btn_w;
+ 			h = -padding;
+ 			break;
+ 
+ 		case 'l': /* local history */
+ 			widget = gw->history;
+-			x = (xdir == 1) ? xpos : xpos - history_image.width;
++			x = (xdir == 1) ? xpos : xpos - btn_w;
+ 			y = padding;
+-			w = history_image.width;
++			w = btn_w;
+ 			h = -padding;
+ 			break;
+ 
+ 		case 'f': /* forward */
+ 			widget = gw->forward;
+-			x = (xdir == 1) ? xpos : xpos - right_arrow.width;
++			x = (xdir == 1) ? xpos : xpos - btn_w;
+ 			y = padding;
+-			w = right_arrow.width;
++			w = btn_w;
+ 			h = -padding;
+ 			break;
+ 
+ 		case 'c': /* close the current window */
+ 			widget = gw->close;
+-			x = (xdir == 1) ? xpos : xpos - stop_image_g.width;
++			x = (xdir == 1) ? xpos : xpos - btn_w;
+ 			y = padding;
+-			w = stop_image_g.width;
++			w = btn_w;
+ 			h = -padding;
+ 			break;
+ 
+ 		case 's': /* stop  */
+ 			widget = gw->stop;
+-			x = (xdir == 1) ? xpos : xpos - stop_image.width;
++			x = (xdir == 1) ? xpos : xpos - btn_w;
+ 			y = padding;
+-			w = stop_image.width;
++			w = btn_w;
+ 			h = -padding;
+ 			break;
+ 
+ 		case 'r': /* reload */
+ 			widget = gw->reload;
+-			x = (xdir == 1) ? xpos : xpos - reload.width;
++			x = (xdir == 1) ? xpos : xpos - btn_w;
+ 			y = padding;
+-			w = reload.width;
++			w = btn_w;
+ 			h = -padding;
+ 			break;
+ 
+ 		case 't': /* throbber/activity indicator */
+ 			widget = gw->throbber;
+-			x = (xdir == 1) ? xpos : xpos - throbber0.width;
++			x = (xdir == 1) ? xpos : xpos - btn_w;
+ 			y = padding;
+-			w = throbber0.width;
++			w = btn_w;
+ 			h = -padding;
+ 			break;
+ 
+@@ -1695,19 +1723,19 @@
+ 	/* fill bottom right area */
+ 
+ 	if (nsoption_bool(fb_osk) == true) {
+-		widget = fbtk_create_text_button(gw->window,
+-						 fbtk_get_width(gw->window) - furniture_width,
+-						 fbtk_get_height(gw->window) - furniture_width,
+-						 furniture_width,
+-						 furniture_width,
+-						 FB_FRAME_COLOUR, FB_COLOUR_BLACK,
+-						 fb_osk_click,
+-						 NULL);
++		int osk_size = furniture_width * 3 / 2;
++		if (osk_size < 40) osk_size = 40;
++		if (osk_size > fbtk_get_width(gw->window)) {
++			osk_size = fbtk_get_width(gw->window);
++		}
++		if (osk_size > fbtk_get_height(gw->window)) {
++			osk_size = fbtk_get_height(gw->window);
++		}
+ 		widget = fbtk_create_button(gw->window,
+-				fbtk_get_width(gw->window) - furniture_width,
+-				fbtk_get_height(gw->window) - furniture_width,
+-				furniture_width,
+-				furniture_width,
++				fbtk_get_width(gw->window) - osk_size,
++				fbtk_get_height(gw->window) - osk_size,
++				osk_size,
++				osk_size,
+ 				FB_FRAME_COLOUR,
+ 				&osk_image,
+ 				fb_osk_click,
+@@ -1769,9 +1797,18 @@
+ 			statusbar_width, height - furniture_width,
+ 			width - statusbar_width - furniture_width,
+ 			furniture_width);
+-	fbtk_set_pos_and_size(gw->bottom_right,
+-			width - furniture_width, height - furniture_width,
+-			furniture_width, furniture_width);
++	{
++		int br_size = furniture_width;
++		if (nsoption_bool(fb_osk)) {
++			br_size = furniture_width * 3 / 2;
++			if (br_size < 40) br_size = 40;
++			if (br_size > width) br_size = width;
++			if (br_size > height) br_size = height;
++		}
++		fbtk_set_pos_and_size(gw->bottom_right,
++				width - br_size, height - br_size,
++				br_size, br_size);
++	}
+ 	fbtk_reposition_vscroll(gw->vscroll,
+ 			width - furniture_width,
+ 			toolbar_height, furniture_width,
+--- a/netsurf/frontends/framebuffer/fbtk/osk.c
++++ b/netsurf/frontends/framebuffer/fbtk/osk.c
+@@ -20,6 +20,7 @@
+ 
+ #include <stdbool.h>
+ #include <limits.h>
++#include <string.h>
+ 
+ #include <libnsfb.h>
+ #include <libnsfb_plot.h>
+@@ -35,89 +36,95 @@
+ 
+ #include "widget.h"
+ 
++#define KEYCOUNT 34
++#define OSK_KEY_SHIFT   (-100)
++#define OSK_KEY_SYMBOLS (-101)
++
+ struct kbd_button_s {
+ 	int x;
+ 	int y;
+ 	int w;
+ 	int h;
+ 	const char *t;
+-	enum nsfb_key_code_e keycode;
++	int keycode;
+ };
+ 
+-#define KEYCOUNT 58
++struct kbd_def_s {
++	int x;
++	int y;
++	int w;
++	int h;
++	const char *t;
++	int code;
++	const char *t2;
++	int code2;
++};
+ 
+-static struct kbd_button_s kbdbase[KEYCOUNT] = {
+-	{   0,   0,  20,  15, "`", NSFB_KEY_BACKQUOTE},
+-	{  20,   0,  20,  15, "1", NSFB_KEY_1},
+-	{  40,   0,  20,  15, "2", NSFB_KEY_2},
+-	{  60,   0,  20,  15, "3", NSFB_KEY_3},
+-	{  80,   0,  20,  15, "4", NSFB_KEY_4},
+-	{ 100,   0,  20,  15, "5", NSFB_KEY_5},
+-	{ 120,   0,  20,  15, "6", NSFB_KEY_6},
+-	{ 140,   0,  20,  15, "7", NSFB_KEY_7},
+-	{ 160,   0,  20,  15, "8", NSFB_KEY_8},
+-	{ 180,   0,  20,  15, "9", NSFB_KEY_9},
+-	{ 200,   0,  20,  15, "0", NSFB_KEY_0},
+-	{ 220,   0,  20,  15, "-", NSFB_KEY_MINUS},
+-	{ 240,   0,  20,  15, "=", NSFB_KEY_EQUALS},
+-	{ 260,   0,  40,  15, "\xe2\x8c\xab", NSFB_KEY_BACKSPACE},
+-	{   0,  15,  30,  15, "\xe2\x86\xb9", NSFB_KEY_TAB},
+-	{  30,  15,  20,  15, "q", NSFB_KEY_q},
+-	{  50,  15,  20,  15, "w", NSFB_KEY_w},
+-	{  70,  15,  20,  15, "e", NSFB_KEY_e},
+-	{  90,  15,  20,  15, "r", NSFB_KEY_r},
+-	{ 110,  15,  20,  15, "t", NSFB_KEY_t},
+-	{ 130,  15,  20,  15, "y", NSFB_KEY_y},
+-	{ 150,  15,  20,  15, "u", NSFB_KEY_u},
+-	{ 170,  15,  20,  15, "i", NSFB_KEY_i},
+-	{ 190,  15,  20,  15, "o", NSFB_KEY_o},
+-	{ 210,  15,  20,  15, "p", NSFB_KEY_p},
+-	{ 230,  15,  20,  15, "[", NSFB_KEY_LEFTBRACKET},
+-	{ 250,  15,  20,  15, "]", NSFB_KEY_RIGHTBRACKET},
+-	{ 275,  15,  25,  30, "\xe2\x8f\x8e", NSFB_KEY_RETURN},
+-	{  35,  30,  20,  15, "a", NSFB_KEY_a},
+-	{  55,  30,  20,  15, "s", NSFB_KEY_s},
+-	{  75,  30,  20,  15, "d", NSFB_KEY_d},
+-	{  95,  30,  20,  15, "f", NSFB_KEY_f},
+-	{ 115,  30,  20,  15, "g", NSFB_KEY_g},
+-	{ 135,  30,  20,  15, "h", NSFB_KEY_h},
+-	{ 155,  30,  20,  15, "j", NSFB_KEY_j},
+-	{ 175,  30,  20,  15, "k", NSFB_KEY_k},
+-	{ 195,  30,  20,  15, "l", NSFB_KEY_l},
+-	{ 215,  30,  20,  15, ";", NSFB_KEY_SEMICOLON},
+-	{ 235,  30,  20,  15, "'", NSFB_KEY_l},
+-	{ 255,  30,  20,  15, "#", NSFB_KEY_HASH},
+-	{   0,  45,  25,  15, "\xe2\x87\xa7", NSFB_KEY_LSHIFT},
+-	{  25,  45,  20,  15, "\\", NSFB_KEY_SLASH},
+-	{  45,  45,  20,  15, "z", NSFB_KEY_z},
+-	{  65,  45,  20,  15, "x", NSFB_KEY_x},
+-	{  85,  45,  20,  15, "c", NSFB_KEY_c},
+-	{ 105,  45,  20,  15, "v", NSFB_KEY_v},
+-	{ 125,  45,  20,  15, "b", NSFB_KEY_b},
+-	{ 145,  45,  20,  15, "n", NSFB_KEY_n},
+-	{ 165,  45,  20,  15, "m", NSFB_KEY_m},
+-	{ 185,  45,  20,  15, ",", NSFB_KEY_COMMA},
+-	{ 205,  45,  20,  15, ".", NSFB_KEY_PERIOD},
+-	{ 225,  45,  20,  15, "/", NSFB_KEY_BACKSLASH},
+-	{ 245,  45,  55,  15, "\xe2\x87\xa7", NSFB_KEY_RSHIFT},
+-	{  40,  67, 185,  15, "", NSFB_KEY_SPACE},
+-	{ 250,  60,  20,  15, "\xe2\x96\xb2", NSFB_KEY_UP},
+-	{ 230,  67,  20,  15, "\xe2\x97\x80", NSFB_KEY_LEFT},
+-	{ 270,  67,  20,  15, "\xe2\x96\xb6", NSFB_KEY_RIGHT},
+-	{ 250,  75,  20,  15, "\xe2\x96\xbc", NSFB_KEY_DOWN},
++/* 4 rows x 10 touch slots in a 320x160 design space. */
++static const struct kbd_def_s osk_defs[KEYCOUNT] = {
++    {  0,   0,  32,  40, "q", NSFB_KEY_q, "1", NSFB_KEY_1},
++    { 32,   0,  32,  40, "w", NSFB_KEY_w, "2", NSFB_KEY_2},
++    { 64,   0,  32,  40, "e", NSFB_KEY_e, "3", NSFB_KEY_3},
++    { 96,   0,  32,  40, "r", NSFB_KEY_r, "4", NSFB_KEY_4},
++    {128,   0,  32,  40, "t", NSFB_KEY_t, "5", NSFB_KEY_5},
++    {160,   0,  32,  40, "y", NSFB_KEY_y, "6", NSFB_KEY_6},
++    {192,   0,  32,  40, "u", NSFB_KEY_u, "7", NSFB_KEY_7},
++    {224,   0,  32,  40, "i", NSFB_KEY_i, "8", NSFB_KEY_8},
++    {256,   0,  32,  40, "o", NSFB_KEY_o, "9", NSFB_KEY_9},
++    {288,   0,  32,  40, "p", NSFB_KEY_p, "0", NSFB_KEY_0},
++    {  0,  40,  32,  40, "a", NSFB_KEY_a, "-", NSFB_KEY_MINUS},
++    { 32,  40,  32,  40, "s", NSFB_KEY_s, "=", NSFB_KEY_EQUALS},
++    { 64,  40,  32,  40, "d", NSFB_KEY_d, "[", NSFB_KEY_LEFTBRACKET},
++    { 96,  40,  32,  40, "f", NSFB_KEY_f, "]", NSFB_KEY_RIGHTBRACKET},
++    {128,  40,  32,  40, "g", NSFB_KEY_g, ";", NSFB_KEY_SEMICOLON},
++    {160,  40,  32,  40, "h", NSFB_KEY_h, "'", NSFB_KEY_QUOTE},
++    {192,  40,  32,  40, "j", NSFB_KEY_j, "\\", NSFB_KEY_BACKSLASH},
++    {224,  40,  32,  40, "k", NSFB_KEY_k, ":", NSFB_KEY_COLON},
++    {256,  40,  32,  40, "l", NSFB_KEY_l, "?", NSFB_KEY_QUESTION},
++    {288,  40,  32,  40, "<", NSFB_KEY_BACKSPACE, "<", NSFB_KEY_BACKSPACE},
++    {  0,  80,  64,  40, "SHF", OSK_KEY_SHIFT, "SHF", OSK_KEY_SHIFT},
++    { 64,  80,  32,  40, "z", NSFB_KEY_z, "@", NSFB_KEY_AT},
++    { 96,  80,  32,  40, "x", NSFB_KEY_x, "#", NSFB_KEY_HASH},
++    {128,  80,  32,  40, "c", NSFB_KEY_c, "$", NSFB_KEY_DOLLAR},
++    {160,  80,  32,  40, "v", NSFB_KEY_v, "&", NSFB_KEY_AMPERSAND},
++    {192,  80,  32,  40, "b", NSFB_KEY_b, "*", NSFB_KEY_ASTERISK},
++    {224,  80,  32,  40, "n", NSFB_KEY_n, "+", NSFB_KEY_PLUS},
++    {256,  80,  32,  40, "m", NSFB_KEY_m, "?", NSFB_KEY_QUESTION},
++    {288,  80,  32,  40, ",", NSFB_KEY_COMMA, ";", NSFB_KEY_SEMICOLON},
++    {  0, 120,  64,  40, "123", OSK_KEY_SYMBOLS, "ABC", OSK_KEY_SYMBOLS},
++    { 64, 120, 128,  40, "SPACE", NSFB_KEY_SPACE, "SPACE", NSFB_KEY_SPACE},
++    {192, 120,  32,  40, ".", NSFB_KEY_PERIOD, ".", NSFB_KEY_PERIOD},
++    {224, 120,  32,  40, "/", NSFB_KEY_SLASH, "/", NSFB_KEY_SLASH},
++    {256, 120,  64,  40, "GO", NSFB_KEY_RETURN, "GO", NSFB_KEY_RETURN},
+ };
+ 
++static struct kbd_button_s kbdbase[KEYCOUNT];
++static fbtk_widget_t *osk_widgets[KEYCOUNT];
+ static fbtk_widget_t *osk;
++static fbtk_widget_t *osk_shift_widget;
++static bool osk_shift;
++static bool osk_symbols;
++static bool osk_visible;
+ 
+-static int
+-osk_close(fbtk_widget_t *widget, fbtk_callback_info *cbi)
++static void osk_update_shift_visual(void)
+ {
+-	if (cbi->event->type != NSFB_EVENT_KEY_UP)
+-		return 0;
++	if (osk_shift_widget == NULL)
++		return;
++	osk_shift_widget->bg = osk_shift ? 0xFF66CCFF : FB_FRAME_COLOUR;
++	fbtk_request_redraw(osk_shift_widget);
++}
+ 
+-	fbtk_set_mapping(osk, false);
++static void osk_apply_layout(void)
++{
++	int i;
+ 
+-	return 0;
++	for (i = 0; i < KEYCOUNT; i++) {
++		kbdbase[i].t = osk_symbols ? osk_defs[i].t2 : osk_defs[i].t;
++		kbdbase[i].keycode = osk_symbols ? osk_defs[i].code2 : osk_defs[i].code;
++		if (osk_widgets[i] != NULL)
++			fbtk_set_text(osk_widgets[i], kbdbase[i].t);
++	}
++	osk_update_shift_visual();
+ }
+ 
+ static int
+@@ -125,73 +132,157 @@
+ {
+ 	nsfb_event_t event;
+ 	struct kbd_button_s *kbd_button = cbi->context;
++	int code = kbd_button->keycode;
++	nsfb_event_t shift_ev;
+ 
+-	event.type = cbi->event->type;
+-	event.value.keycode = kbd_button->keycode;
+-	fbtk_input(widget, &event);
++	if (cbi->event == NULL)
++		return 0;
++	if (cbi->event->type != NSFB_EVENT_KEY_DOWN &&
++	    cbi->event->type != NSFB_EVENT_KEY_UP)
++		return 0;
+ 
++	if (code == OSK_KEY_SHIFT) {
++		if (cbi->event->type == NSFB_EVENT_KEY_DOWN) {
++			osk_shift = !osk_shift;
++			osk_update_shift_visual();
++		}
++		return 0;
++	}
++	if (code == OSK_KEY_SYMBOLS) {
++		if (cbi->event->type == NSFB_EVENT_KEY_DOWN) {
++			osk_symbols = !osk_symbols;
++			osk_shift = false;
++			osk_apply_layout();
++		}
++		return 0;
++	}
++
++	event = *cbi->event;
++	if (cbi->event->type == NSFB_EVENT_KEY_DOWN) {
++		if (osk_shift) {
++			shift_ev = *cbi->event;
++			shift_ev.type = NSFB_EVENT_KEY_DOWN;
++			shift_ev.value.keycode = NSFB_KEY_LSHIFT;
++			fbtk_input(widget, &shift_ev);
++		}
++		event.type = NSFB_EVENT_KEY_DOWN;
++		event.value.keycode = code;
++		fbtk_input(widget, &event);
++	} else {
++		event.type = NSFB_EVENT_KEY_UP;
++		event.value.keycode = code;
++		fbtk_input(widget, &event);
++		if (osk_shift) {
++			shift_ev = *cbi->event;
++			shift_ev.type = NSFB_EVENT_KEY_UP;
++			shift_ev.value.keycode = NSFB_KEY_LSHIFT;
++			fbtk_input(widget, &shift_ev);
++			osk_shift = false;
++			osk_update_shift_visual();
++		}
++	}
+ 	return 0;
+ }
+ 
+ /* exported function documented in fbtk.h */
+-void 
++void
+ fbtk_enable_oskb(fbtk_widget_t *fbtk)
+ {
+ 	fbtk_widget_t *widget;
+ 	int kloop;
+-	int maxx = 0;
+-	int maxy = 0;
+-	int ww;
+-	int wh;
+ 	fbtk_widget_t *root = fbtk_get_root_widget(fbtk);
+-	int furniture_width = 18;
+-
+-	for (kloop=0; kloop < KEYCOUNT; kloop++) {
+-		if ((kbdbase[kloop].x + kbdbase[kloop].w) > maxx)
+-			maxx=kbdbase[kloop].x + kbdbase[kloop].w;
+-		if ((kbdbase[kloop].y + kbdbase[kloop].h) > maxy)
+-			maxy=kbdbase[kloop].y + kbdbase[kloop].h;
++	int root_w = fbtk_get_width(root);
++	int root_h = fbtk_get_height(root);
++	int bottom = 44; /* keep the OSK toggle/status strip tappable */
++	int kw = root_w;
++	int max_kh;
++	int kh;
++	int ox;
++	int osk_y;
++
++	if (root_h - bottom < 140) bottom = 0;
++	max_kh = (root_h - bottom) * 55 / 100;
++	if (kw > 480) kw = 480;
++	/* Keep the 320:160 design aspect: 4 rows of 40 px at 320 wide. */
++	kh = kw * 160 / 320;
++	if (kh > max_kh && max_kh > 0) {
++		kh = max_kh;
++		kw = kh * 320 / 160;
+ 	}
++	if (kh < 120) {
++		kh = root_h - bottom < 120 ? root_h - bottom : 120;
++		kw = kh * 320 / 160;
++	}
++	if (kw > root_w) {
++		kw = root_w;
++		kh = kw * 160 / 320;
++	}
++	ox = (root_w - kw) / 2;
++	osk_y = root_h - bottom - kh;
+ 
+-	ww = fbtk_get_width(root);
+-
+-	/* scale window height apropriately */
+-	wh = (maxy * ww) / maxx;
+-
+-	osk = fbtk_create_window(root, 0, fbtk_get_height(root) - wh, 0, wh, 0xff202020);
++	osk = fbtk_create_window(root, ox, osk_y, kw, kh, 0xFF202020);
+ 
+-	for (kloop=0; kloop < KEYCOUNT; kloop++) {
++	for (kloop = 0; kloop < KEYCOUNT; kloop++) {
++		int kx = ox + (osk_defs[kloop].x * kw) / 320;
++		int ky = osk_y + (osk_defs[kloop].y * kh) / 160;
++		int kwi = (osk_defs[kloop].w * kw) / 320;
++		int khi = (osk_defs[kloop].h * kh) / 160;
++		if (kwi < 1) kwi = 1;
++		if (khi < 1) khi = 1;
++		kbdbase[kloop].x = kx;
++		kbdbase[kloop].y = ky;
++		kbdbase[kloop].w = kwi;
++		kbdbase[kloop].h = khi;
++		kbdbase[kloop].t = osk_defs[kloop].t;
++		kbdbase[kloop].keycode = osk_defs[kloop].code;
+ 		widget = fbtk_create_text_button(osk,
+-						 (kbdbase[kloop].x * ww) / maxx,
+-						 (kbdbase[kloop].y * ww) / maxx,
+-						 (kbdbase[kloop].w * ww) / maxx,
+-						 (kbdbase[kloop].h *ww) / maxx,
++						 kx - ox,
++						 ky - osk_y,
++						 kwi,
++						 khi,
+ 						 FB_FRAME_COLOUR,
+ 						 FB_COLOUR_BLACK,
+ 						 osk_click,
+ 						 &kbdbase[kloop]);
++		osk_widgets[kloop] = widget;
+ 		fbtk_set_text(widget, kbdbase[kloop].t);
++		if (osk_defs[kloop].code == OSK_KEY_SHIFT)
++			osk_shift_widget = widget;
+ 	}
+-
+-	widget = fbtk_create_button(osk,
+-			fbtk_get_width(osk) - furniture_width,
+-			fbtk_get_height(osk) - furniture_width,
+-			furniture_width,
+-			furniture_width,
+-			FB_FRAME_COLOUR,
+-			&osk_image,
+-			osk_close,
+-			NULL);
++	osk_apply_layout();
+ }
+ 
+ /* exported function documented in fbtk.h */
+-void 
+-map_osk(void)
++void
++show_osk(void)
+ {
++	if (osk == NULL || osk_visible)
++		return;
++	osk_visible = true;
+ 	fbtk_set_zorder(osk, INT_MIN);
+ 	fbtk_set_mapping(osk, true);
+ }
+ 
++/* exported function documented in fbtk.h */
++void
++hide_osk(void)
++{
++	if (osk == NULL || !osk_visible)
++		return;
++	osk_visible = false;
++	fbtk_set_mapping(osk, false);
++}
++
++/* exported function documented in fbtk.h */
++void
++map_osk(void)
++{
++	if (osk_visible)
++		hide_osk();
++	else
++		show_osk();
++}
++
+ /*
+  * Local Variables:
+  * c-basic-offset:8
+--- a/netsurf/frontends/framebuffer/fbtk/text.c
++++ b/netsurf/frontends/framebuffer/fbtk/text.c
+@@ -28,6 +28,7 @@
+ #include <libnsfb_event.h>
+ 
+ #include "utils/log.h"
++#include "utils/nsoption.h"
+ #include "netsurf/browser_window.h"
+ #include "netsurf/plotters.h"
+ 
+@@ -268,10 +269,24 @@
+ 	}
+ 
+ 	if (widget->u.text.text != NULL) {
++		int tw = 0;
++		int avail = widget->width - border - border;
++		int tx;
++		fb_font_width(&font_style, widget->u.text.text,
++				widget->u.text.len, &tw);
++		if (tw > avail && tw > 0 && avail > 0) {
++			font_style.size = (font_style.size * avail) / tw;
++			fb_font_width(&font_style, widget->u.text.text,
++					widget->u.text.len, &tw);
++		}
++		tx = bbox.x0 + border;
++		if (tw < avail) {
++			tx = bbox.x0 + (widget->width - tw) / 2;
++		}
+ 		/* Call the fb text plotting, baseline is 3/4 down the font */
+ 		ctx.plot->text(&ctx,
+ 			       &font_style,
+-			       bbox.x0 + border,
++			       tx,
+ 			       bbox.y0 + ((fh * 3) / 4) + border,
+ 			       widget->u.text.text,
+ 			       widget->u.text.len);
+@@ -363,6 +378,7 @@
+ 		break;
+ 
+ 	case NSFB_KEY_RETURN:
++		hide_osk();
+ 		widget->u.text.enter(widget->u.text.pw, widget->u.text.text);
+ 		break;
+ 
+@@ -495,6 +511,9 @@
+ 
+ 	fb_text_font_style(widget, &fh, &border, &font_style);
+ 
++	if (nsoption_bool(fb_osk))
++		show_osk();
++
+ 	widget->u.text.idx = widget->u.text.len;
+ 
+ 	fb_font_position(&font_style, widget->u.text.text,
+--- a/netsurf/frontends/framebuffer/fbtk.h
++++ b/netsurf/frontends/framebuffer/fbtk.h
+@@ -605,8 +605,10 @@
+ 
+ 
+ /**
+- * show the osk.
++ * show/toggle the osk.
+  */
+ void map_osk(void);
++void show_osk(void);
++void hide_osk(void);
+ 
+ #endif
+--- a/libnslog/src/filter.c
++++ b/libnslog/src/filter.c
+@@ -381,7 +381,9 @@
+ {
+ 	int ret;
+ 	YY_BUFFER_STATE buffer = filter__scan_string((char *)input);
+-	filter_push_buffer_state(buffer);
++	/* filter__scan_string already switches to this buffer; pushing it again
++	 * makes flex 2.7 lex_destroy free the same buffer twice. */
++	(void)buffer;
+ 	ret = filter_parse(output);
+ 	filter_lex_destroy();
+ 	switch (ret) {

@@ -1,6 +1,6 @@
 name: sdl
 version: 1.2.15
-release: 1
+release: 2
 desc: SDL 1.2 multimedia layer (static, X11 video, dummy audio)
 license: LGPL-2.1
 arch: [armv4t, armv5te, armv6]
@@ -9,6 +9,9 @@ sha256: d6d316a793e5e348155f0dd93b979798933fb98aa1edebcc108829d6474aad00
 depends: [libx11, libxext]
 makedepends: []
 build: |
+  # SDL keeps config.sub/guess in build-scripts/, which build.sh's
+  # top-level refresh misses; the 2012 copies reject arm-linux-musleabi.
+  for cs in /usr/share/automake-*/config.sub; do cp -f "$cs" build-scripts/config.sub; cp -f "${cs%.sub}.guess" build-scripts/config.guess; done
   # Audio backends off (no ALSA/OSS/ESD/Pulse on device yet — dummy
   # audio); X11 video on, DGA off. Everything else autodetects against
   # the hermetic overlay, so the result is deterministic.

@@ -1,0 +1,30 @@
+The trout 2.6.32 struct mdp_blit_req has no sharpening_strength (pre-GEM
+blit ABI, see files/linux/msm_mdp.h). Drop it from the blit error report.
+
+--- a/src/msm-hwrender.c	2026-11-11 15:14:07.135795482 -0500
++++ b/src/msm-hwrender.c	2026-11-11 15:14:07.145291082 -0500
+@@ -86,12 +86,10 @@
+       // Display parameters if they differ from default values re-display if they've changed from the previous setting.
+       if ((bl == 0 && (mdp_reqs[bl].alpha != MDP_ALPHA_NOP
+                        || mdp_reqs[bl].transp_mask != MDP_TRANSP_NOP
+-                       || mdp_reqs[bl].flags != 0
+-                       || mdp_reqs[bl].sharpening_strength != 64))
++                       || mdp_reqs[bl].flags != 0))
+           || (bl > 0 && (mdp_reqs[bl].alpha != mdp_reqs[bl-1].alpha
+                         || mdp_reqs[bl].transp_mask != mdp_reqs[bl-1].transp_mask
+-                        || mdp_reqs[bl].flags != mdp_reqs[bl-1].flags
+-                        || mdp_reqs[bl].sharpening_strength != mdp_reqs[bl-1].sharpening_strength))) {
++                        || mdp_reqs[bl].flags != mdp_reqs[bl-1].flags))) {
+          ErrorF("  Non-Default Params: ");
+          if (mdp_reqs[bl].alpha != MDP_ALPHA_NOP
+              || (bl > 0 && mdp_reqs[bl].alpha != mdp_reqs[bl-1].alpha))
+@@ -102,9 +100,6 @@
+          if (mdp_reqs[bl].flags != 0
+              || (bl > 0 && mdp_reqs[bl].flags != mdp_reqs[bl-1].flags))
+             ErrorF("Flags=0x%x, ", mdp_reqs[bl].flags);
+-         if (mdp_reqs[bl].sharpening_strength != 64
+-             || (bl > 0 && mdp_reqs[bl].sharpening_strength != mdp_reqs[bl-1].sharpening_strength))
+-            ErrorF("ShStrength=%d, ", mdp_reqs[bl].sharpening_strength);
+          ErrorF("\n");
+       }
+ 

@@ -52,9 +52,25 @@ do_defconfig() {
 		|| make -C "$BUILDER" defconfig BOARD="$BOARD"
 }
 
+# Kernel ref of a variant that brings its own kernel (kind: local in
+# toolchain/kernel-refs.yml, chosen by CONFIG_BL_KERNEL_REF), else empty.
+own_kernel_ref() {
+	[ -n "$VARIANT" ] || return 0
+	r="$(sed -n 's/^CONFIG_BL_KERNEL_REF="\(.*\)"/\1/p' "$BUILDER/.config" | head -n1)"
+	[ -n "$r" ] || return 0
+	k="$(awk -v id="$r" '/^  - id: / { cur=$3 } cur == id && /^    kind: / { print $2; exit }' \
+		"$ROOT/toolchain/kernel-refs.yml")"
+	[ "$k" = local ] && echo "$r"
+	return 0
+}
+
 # variants share the board kernel: copy zImage+modinst when missing.
 share_kernel() {
 	[ -n "$VARIANT" ] || return 0
+	if [ -n "$(own_kernel_ref)" ]; then
+		[ -f "$OUT/zImage" ] || die "$BOARD/$VARIANT has its own kernel: run 'buildctl build $BOARD/$VARIANT kernel' first"
+		return 0
+	fi
 	if [ ! -f "$OUT/zImage" ] && [ -f "$ROOT/out/$BOARD/zImage" ]; then
 		echo "buildctl: sharing $BOARD kernel with $BOARD/$VARIANT"
 		# first build of a variant: $OUT does not exist yet, and cp into a
@@ -88,7 +104,12 @@ cmd_build() {
 				sh "$ROOT/toolchain/build-toolchain.sh" ;;
 			kernel)
 				eval "$(sh "$ROOT/toolchain/env.sh" --arch "$(board_arch)" --board "$BOARD")"
-				sh "$ROOT/toolchain/build-kernel.sh" --board "$BOARD" ;;
+				oref="$(own_kernel_ref)"
+				if [ -n "$oref" ]; then
+					sh "$ROOT/toolchain/build-kernel.sh" --board "$BOARD" --ref "$oref" --out "$OUT"
+				else
+					sh "$ROOT/toolchain/build-kernel.sh" --board "$BOARD"
+				fi ;;
 			packages)
 				pkgs="$(sed -n 's/^CONFIG_BL_PKG_\([A-Z0-9_]*\)=y/\1/p' "$BUILDER/.config" | tr 'A-Z_' 'a-z-' | tr '\n' ' ')"
 				sh "$ROOT/packages/build.sh" --arch "$(board_arch)" $pkgs ;;
@@ -156,6 +177,8 @@ cmd_install_boot() {
 				echo "    RAM-boot (safe) stays under: buildctl boot $BOARD"
 				echo "  sd-boot (e.g. htc-hd2):    install-boot <board> [--clean] <p1dir>"
 				echo "    copies \$OUT/bootfiles/{zImage,initramfs.cpio.gz,startup.txt} to the mounted p1 FAT32 dir."
+				echo "  uboot (e.g. motorola-motus): install-boot <board> [--clean] <p1dir>"
+				echo "    copies \$OUT/boot.img (Android v0) to the mounted p1 FAT32 dir for U-Boot bootsel."
 				echo "  nand-boot (e.g. openmoko-neo): install-boot <board> (--dfu [--alt NAME] | --mtd MTDDEV) --force"
 				echo "    --dfu runs 'dfu-util -a NAME -D \$OUT/boot.img'; --mtd runs 'flash_erase + nandwrite'."
 				echo "  qemu: nothing to install (use: buildctl boot $BOARD)"
@@ -197,6 +220,17 @@ cmd_install_boot() {
 			cp "$OUT/bootfiles"/zImage "$OUT/bootfiles"/initramfs.cpio.gz "$OUT/bootfiles"/startup.txt "$target/"
 			sync
 			echo "buildctl: installed $OUT/bootfiles/ -> $target" ;;
+		uboot)
+			[ -n "$target" ] || die "usage: buildctl install-boot $BOARD [--clean] <p1dir> (mount p1 FAT32 first)"
+			[ -d "$target" ] || die "$target is not a directory (mount p1 first)"
+			[ -s "$OUT/boot.img" ] || die "no $OUT/boot.img (build image first)"
+			if [ "$clean" -eq 1 ]; then
+				echo "buildctl: cleaning $target (boot*.img)"
+				rm -f "$target"/boot*.img
+			fi
+			cp "$OUT/boot.img" "$target/boot.img"
+			sync
+			echo "buildctl: installed $OUT/boot.img -> $target (U-Boot bootsel)" ;;
 		nand-boot)
 			[ -f "$OUT/boot.img" ] || die "no $OUT/boot.img (build image first)"
 			[ -s "$OUT/boot.img" ] || die "$OUT/boot.img is empty (stub — build a real image first)"
@@ -236,6 +270,9 @@ cmd_boot() {
 	method="$(sed -n 's/^  method: //p' "$ROOT/board/$BOARD/device.yml" | head -n1)"
 	if [ "$method" = "sd-boot" ]; then
 		die "$BOARD is sd-boot (HaRET): copy $OUT/bootfiles/ to the SD p1 FAT32 root and run haret.exe — no fastboot boot"
+	fi
+	if [ "$method" = "uboot" ]; then
+		die "$BOARD is uboot: copy $OUT/boot.img to the SD p1 FAT32 root (buildctl install-boot $BOARD <p1dir>) or mk-sd.sh --img, then reboot U-Boot bootsel"
 	fi
 	if [ "$method" = "qemu" ]; then
 		command -v qemu-system-arm >/dev/null || die "qemu-system-arm not found"

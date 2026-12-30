@@ -41,6 +41,32 @@ config BL_INITRAMFS_MB
 	range 2 16
 	default 8
 
+config BL_ROOTFS_OVERLAY
+	string "Extra rootfs overlay directories (space-separated)"
+	default ""
+	help
+	  Directories copied into the rootfs staging tree after packages,
+	  kernel modules and cleanup, in listed order (later directories
+	  override earlier ones). Relative paths are resolved from the
+	  repository root; absolute paths are allowed.
+
+	  board/<codename>/overlay/rootfs/ is always applied first if it
+	  exists, before these extra directories.
+
+config BL_INITRAMFS_OVERLAY
+	string "Extra initramfs overlay directories (space-separated)"
+	default ""
+	help
+	  Directories copied into the initramfs staging tree after /init,
+	  busybox, kernel modules and initramfs-extra, in listed order
+	  (later directories override earlier ones). Relative paths are
+	  resolved from the repository root; absolute paths are allowed.
+
+	  An overlay can replace /init or add files (for example extra
+	  applets, firmware or scripts). board/<codename>/overlay/initramfs/
+	  is always applied first if it exists, before these extra
+	  directories.
+
 config BL_BOOT_IMG
 	bool "Build boot.img (mkbootimg)"
 	default y

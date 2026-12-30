@@ -1,0 +1,29 @@
+name: libnl
+version: 3.12.0
+release: 1
+desc: Netlink libraries (core + generic netlink, static)
+license: LGPL-2.1
+arch: [armv4t, armv5te, armv6]
+source: https://github.com/thom311/libnl/releases/download/libnl3_12_0/libnl-3.12.0.tar.gz
+sha256: fc51ca7196f1a3f5fdf6ffd3864b50f4f9c02333be28be4eeca057e103c0dd18
+depends: []
+makedepends: []
+build: |
+  ./configure --host=arm-linux-musleabi --prefix=/usr \
+    --disable-shared --enable-static --disable-cli --disable-debug \
+    --disable-pthreads \
+    CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  rm -rf "$PKGDIR/usr/share/man" "$PKGDIR/etc" "$PKGDIR/usr/etc"
+  # iw only links the core and generic-netlink libraries.
+  for f in "$PKGDIR"/usr/lib/libnl-*.a; do
+    case "${f##*/}" in
+      libnl-3.a|libnl-genl-3.a) ;;
+      *) rm -f "$f" ;;
+    esac
+  done
+  rm -f "$PKGDIR"/usr/lib/pkgconfig/libnl-{cli,idiag,nf,route,xfrm}-3.0.pc
+size_budget_kb: 2048

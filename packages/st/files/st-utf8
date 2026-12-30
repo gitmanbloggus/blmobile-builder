@@ -1,0 +1,4 @@
+#!/bin/sh
+# st with a UTF-8 locale for whatever it runs.
+LANG=C.UTF-8; LC_ALL=C.UTF-8; export LANG LC_ALL
+exec /usr/bin/st "$@"

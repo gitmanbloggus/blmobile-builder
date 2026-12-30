@@ -34,10 +34,52 @@ done
 stg="$out/initramfs-staging"
 rm -rf "$stg"; mkdir -p "$stg/bin" "$stg/sbin" "$stg/proc" "$stg/sys" "$stg/dev" "$stg/newroot"
 tar -xf "$bb" -C "$stg" ./bin/busybox
-sed "s|@ROOT@|$defroot|" "$here/initramfs/init" > "$stg/init"
+# a variant can bring its own /init (builder/initramfs/init.<variant>)
+init="$here/initramfs/init"
+[ -n "${VARIANT:-}" ] && [ -f "$here/initramfs/init.$VARIANT" ] && init="$here/initramfs/init.$VARIANT"
+# kind: local mainline kernel refs ship drivers as modules and need
+# init.mainline to load them and switch_root (unless a variant overrode).
+if [ "$init" = "$here/initramfs/init" ]; then
+	kref="$(sed -n 's/^CONFIG_BL_KERNEL_REF="\(.*\)"/\1/p' "$config" | head -n1)"
+	if [ -n "$kref" ] && [ -f "$here/initramfs/init.mainline" ]; then
+		kkind="$(awk -v id="$kref" '/^  - id: / { cur=$3 } cur == id && /^    kind: / { print $2; exit }' "$root/toolchain/kernel-refs.yml")"
+		[ "$kkind" = "local" ] && init="$here/initramfs/init.mainline"
+	fi
+fi
+echo "mkinitramfs.sh: /init from $(basename "$init")"
+sed "s|@ROOT@|$defroot|" "$init" > "$stg/init"
 chmod 755 "$stg/init"
-for a in sh mount umount mdev switch_root sleep echo cat mknod dmesg ls grep tail; do
+for a in sh mount umount mdev switch_root sleep echo cat mknod dmesg ls grep tail \
+	ln modprobe insmod depmod; do
 	ln -sf busybox "$stg/bin/$a"
+done
+
+# kernels built outside this repo (kind: local) need their modules and
+# helpers before the rootfs is mounted: the kernel step leaves them in
+# initramfs-extra/ and modinst/.
+if [ -d "$out/initramfs-extra" ]; then
+	cp -a "$out/initramfs-extra/." "$stg/"
+	if [ -d "$out/modinst/lib/modules" ]; then
+		mkdir -p "$stg/lib"
+		cp -a "$out/modinst/lib/modules" "$stg/lib/"
+	fi
+	echo "mkinitramfs.sh: + initramfs-extra, $(ls "$stg/lib/modules" 2>/dev/null) modules"
+fi
+
+# Buildroot-style overlays: board/<board>/overlay/initramfs/ first, then
+# extra CONFIG_BL_INITRAMFS_OVERLAY directories (space-separated). Applied
+# last so an overlay can replace /init or add files anywhere in the image.
+board_ov="$root/board/$board/overlay/initramfs"
+if [ -d "$board_ov" ]; then
+	echo "mkinitramfs.sh: + overlay $board_ov"
+	cp -a "$board_ov/." "$stg/"
+fi
+extra_ov="$(sed -n 's/^CONFIG_BL_INITRAMFS_OVERLAY="\(.*\)"/\1/p' "$config" | head -n1)"
+for ov in $extra_ov; do
+	case "$ov" in /*) ;; *) ov="$root/$ov" ;; esac
+	[ -d "$ov" ] || { echo "mkinitramfs.sh: overlay not a directory: $ov" >&2; exit 1; }
+	echo "mkinitramfs.sh: + overlay $ov"
+	cp -a "$ov/." "$stg/"
 done
 
 (cd "$stg" && find . | cpio -o -H newc 2>/dev/null | gzip -9 > "$out/initramfs.cpio.gz")

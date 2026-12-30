@@ -1,0 +1,19 @@
+name: bl-splash
+version: 0.1.0
+release: 1
+desc: Tiny framebuffer loading screen (BusyBox fbsplash)
+license: MIT
+arch: [any]
+source: local
+sha256: skip
+depends: [busybox]
+makedepends: []
+build: |
+  true
+package: |
+  install -Dm755 bl-splash "$PKGDIR/usr/bin/bl-splash"
+  install -Dm755 01-splash.sh "$PKGDIR/etc/rc.local.d/01-splash.sh"
+  install -Dm755 89-splash-stop.sh "$PKGDIR/etc/rc.local.d/89-splash-stop.sh"
+  install -Dm644 fbsplash.cfg "$PKGDIR/etc/bl-splash/fbsplash.cfg"
+  install -Dm644 splash.ppm.gz "$PKGDIR/usr/share/bl-splash/splash.ppm.gz"
+size_budget_kb: 64

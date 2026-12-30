@@ -1,0 +1,41 @@
+name: thymewm
+version: 0.1.0
+release: 4
+desc: Mobile-first X11 WM + LVGL shell, themes/launcher, direct fbdev backend
+license: MIT
+arch: [armv6]
+source: local
+sha256: skip
+# Build-time static X11/XCB deps; the resulting binary is static (musl, LVGL,
+# Xlib, xcb, XTest all linked in), so the runtime package has no lib deps.
+depends: [libx11, libxext, libxcb]
+makedepends: []
+build: |
+  # LVGL 9.6.1 is fetched by CMake (pinned URL + SHA-256) on first configure
+  # (pass THYMEWM_LVGL_DIR to reuse an existing checkout offline).
+  command -v cmake >/dev/null || { echo "thymewm: host cmake missing" >&2; exit 1; }
+  command -v ninja >/dev/null || { echo "thymewm: host ninja missing" >&2; exit 1; }
+  cmake -S thymewm -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$PWD/thymewm/cmake/toolchains/armv6-linux-musleabi.cmake" \
+    -DTHYMEWM_ARM_PREFIX="$CROSS_COMPILE" \
+    -DBUILD_TESTING=OFF \
+    -DTHYMEWM_WERROR=OFF \
+    -DTHYMEWM_INSTALL_CM7_THEME=ON \
+    -DTHYMEWM_LVGL_DIR="${THYMEWM_LVGL_DIR:-}" \
+    -DCMAKE_PREFIX_PATH="$OVERLAY/usr" \
+    -DPKG_CONFIG_LIBDIR="$OVERLAY/usr/lib/pkgconfig:$OVERLAY/usr/share/pkgconfig" \
+    -DPKG_CONFIG_PATH="$OVERLAY/usr/lib/pkgconfig:$OVERLAY/usr/share/pkgconfig"
+  cmake --build build -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+  ls -lh build/thymewm
+package: |
+  DESTDIR="$PKGDIR" cmake --install build --prefix /usr
+  # static binary: keep only the runtime bits
+  rm -rf "$PKGDIR/usr/share/doc" "$PKGDIR/usr/include"
+  # Backflip ADP5588 Alt-layer layout (XKB layout "motus")
+  install -Dm644 thymewm/tools/backflip-xkb/motus \
+    "$PKGDIR/usr/share/X11/xkb/symbols/motus"
+  # direct-fbdev shell launch hook (rc.local.d)
+  install -Dm755 "$PKGFILES/90-thymewm.sh" \
+    "$PKGDIR/etc/rc.local.d/90-thymewm.sh"
+size_budget_kb: 4096

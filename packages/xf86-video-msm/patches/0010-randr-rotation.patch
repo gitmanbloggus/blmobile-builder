@@ -1,0 +1,316 @@
+RandR rotation for the Adreno 130 (msm-gl) path. The panel always scans out
+320x480 from fb0, but with msm-gl the X screen already lives in a pmem shadow
+that is copied to fb0 on every block handler. So the CRTC sets
+driverIsPerformingTransform (the server makes no shadow of its own), the size
+range allows the transposed 480x320 screen, MSMCrtcResize reshapes the screen
+pixmap in place (same byte count, so EXA's offscreen area does not move), and
+present() writes damage rotated through adreno130.ko's A130_POOL_PRESENT_ROT
+(0x81), with a slow CPU fallback. The hardware cursor is hidden while rotated.
+GPU Solid/Composite need a 640-byte pitch, so a rotated screen draws in
+software while offscreen pixmaps stay on the GPU. Also gives the 0x80 present
+ioctl a named struct (an anonymous struct's commas break _IOW).
+Use: xrotate normal|left|right|inverted (htcdreamfulldriverdecomp/sensors).
+
+diff -urN a/src/msm-display.c b/src/msm-display.c
+--- a/src/msm-display.c	2026-11-12 20:32:00.286465183 -0500
++++ b/src/msm-display.c	2026-11-12 20:32:00.287314634 -0500
+@@ -36,6 +36,7 @@
+ #include "xf86Crtc.h"
+ 
+ #include "msm.h"
++#include "msm-gl.h"
+ static void
+ MSMCrtcGammaSet(xf86CrtcPtr crtc,
+ 		       CARD16 *red, CARD16 *green, CARD16 *blue, int size)
+@@ -113,6 +114,14 @@
+ 	/* Refresh the changed settings from the driver */
+ 	ioctl(pMsm->fd, FBIOGET_VSCREENINFO, &pMsm->mode_info);
+    }
++
++   /* RandR rotation is done by msm-gl's present (driverIsPerformingTransform).
++    * The hardware cursor is not rotated: hide it while rotated. */
++   if (pMsm->glShadow) {
++      msm_gl_set_rotation(screenInfo.screens[pScrn->scrnIndex], crtc->rotation);
++      if ((crtc->rotation & 0xf) != RR_Rotate_0 && pMsm->HWCursor)
++	 MSMCursorEnable(pMsm, FALSE);
++   }
+ }
+ 
+ static void
+@@ -137,6 +146,8 @@
+ 
+    MSMPtr pMsm = MSMPTR(pScrn);
+ 
++   if ((crtc->rotation & 0xf) != RR_Rotate_0)
++      return;
+    MSMCursorEnable(pMsm, TRUE);
+ }
+ 
+diff -urN a/src/msm-driver.c b/src/msm-driver.c
+--- a/src/msm-driver.c	2026-11-12 20:32:00.288149332 -0500
++++ b/src/msm-driver.c	2026-11-12 20:32:00.289012549 -0500
+@@ -39,6 +39,7 @@
+ #include "damage.h"
+ #include "xf86_OSlib.h"
+ #include "xf86Crtc.h"
++#include "xf86RandR12.h"
+ 
+ #include "mipointer.h"
+ #include "micmap.h"
+@@ -265,9 +266,35 @@
+    pMsm->default_mode.CrtcVAdjusted = FALSE;
+ }
+ 
++/* RandR screen resize. Only used for rotation: the screen pixmap is reshaped
++ * in place (same bytes: 320x480 and 480x320 at 16bpp both fit the area in
++ * front of EXA's offscreen memory). Needs the msm-gl shadow, since the panel
++ * itself always scans out 320x480 from fb0. */
+ static Bool
+ MSMCrtcResize(ScrnInfoPtr pScrn, int width, int height)
+ {
++   MSMPtr pMsm = MSMPTR(pScrn);
++   ScreenPtr pScreen = pScrn->pScreen;
++   PixmapPtr pix;
++   int cpp = pScrn->bitsPerPixel / 8;
++
++   if (width == pScrn->virtualX && height == pScrn->virtualY)
++      return TRUE;
++   if (!pScreen || !pMsm->glShadow)
++      return FALSE;
++   if ((unsigned long)width * cpp * height >
++       (unsigned long)pMsm->fixed_info.line_length * pMsm->mode_info.yres)
++      return FALSE;
++
++   pix = pScreen->GetScreenPixmap(pScreen);
++   if (!pix || !pScreen->ModifyPixmapHeader(pix, width, height, -1, -1,
++					     width * cpp, NULL))
++      return FALSE;
++   pScrn->virtualX = width;
++   pScrn->virtualY = height;
++   pScrn->displayWidth = width;
++   msm_gl_screen_damage_all(pScreen);
++   xf86DrvMsg(pScrn->scrnIndex, X_INFO, "screen resized to %dx%d\n", width, height);
+    return TRUE;
+ }
+ 
+@@ -723,9 +750,13 @@
+    xf86CrtcConfigInit(pScrn, &MSMCrtcConfigFuncs);
+    MSMCrtcSetup(pScrn);
+ 
+-   xf86CrtcSetSizeRange(pScrn,
+-			pMsm->mode_info.xres, pMsm->mode_info.yres,
+-			pMsm->mode_info.xres, pMsm->mode_info.yres);
++   /* Allow the rotated (transposed) size too; MSMCrtcResize rejects
++    * anything that does not fit the screen area. */
++   {
++      int lo = min(pMsm->mode_info.xres, pMsm->mode_info.yres);
++      int hi = max(pMsm->mode_info.xres, pMsm->mode_info.yres);
++      xf86CrtcSetSizeRange(pScrn, lo, lo, hi, hi);
++   }
+ 
+    /* Setup the output */
+    MSMOutputSetup(pScrn);
+@@ -1012,6 +1043,18 @@
+         return FALSE;
+     }
+ 
++   /* RandR rotation: msm-gl presents the shadow rotated into fb0, so the
++    * server needs no shadow pixmap of its own. */
++   if (pMsm->glShadow) {
++      xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(pScrn);
++      int c;
++      for (c = 0; c < config->num_crtc; c++)
++	 config->crtc[c]->driverIsPerformingTransform = TRUE;
++      xf86RandR12SetRotations(pScreen, RR_Rotate_0 | RR_Rotate_90 |
++			      RR_Rotate_180 | RR_Rotate_270);
++      xf86DrvMsg(scrnIndex, X_INFO, "RandR rotation enabled (msm-gl present)\n");
++   }
++
+    return TRUE;
+ }
+ 
+diff -urN a/src/msm-gl.c b/src/msm-gl.c
+--- a/src/msm-gl.c	2026-11-12 20:32:00.282141913 -0500
++++ b/src/msm-gl.c	2026-11-12 20:32:00.283202808 -0500
+@@ -42,6 +42,7 @@
+ #include "exa.h"
+ #include "picturestr.h"
+ #include "damage.h"
++#include <X11/extensions/randr.h>
+ #include "msm.h"
+ #include "msm-gl.h"
+ 
+@@ -142,7 +143,15 @@
+ 
+ /* ---------------- state ---------------- */
+ /* adreno130.ko pool ioctl (kernel/adreno130/adreno130.c) */
+-#define A130_POOL_PRESENT _IOW('p', 0x80, struct { uint32_t a, b, c, d; })
++struct a130_present { uint32_t a, b, c, d; };
++#define A130_POOL_PRESENT _IOW('p', 0x80, struct a130_present)
++/* rotated variant: + u16 src_w, src_h; u32 rot (quarter turns, RandR sense) */
++struct a130_present_rot {
++	uint32_t src_off, src_pitch, nrects, rects;
++	uint16_t src_w, src_h;
++	uint32_t rot;
++};
++#define A130_POOL_PRESENT_ROT _IOW('p', 0x81, struct a130_present_rot)
+ #define WIN_AREA      0x12c000u     /* libhgl's reserved EBI1 window area */
+ #define NWIN_MAGIC    0x600913u
+ #define NWIN_SIZE     0xbcu
+@@ -173,6 +182,8 @@
+ 	Bool no_comp, no_solid;      /* MSM_GL_NOCOMP / MSM_GL_NOSOLID: bisecting aids */
+ 	Bool scissor;                /* MSM_GL_SCISSOR */
+ 	Bool kpresent;               /* use adreno130.ko A130_POOL_PRESENT */
++	Bool krot;                   /* ... and A130_POOL_PRESENT_ROT */
++	int rot;                     /* RandR rotation as quarter turns (0..3) */
+ 	void *hegl, *hgles;
+ 	EGLDisplay dpy;
+ 	EGLConfig cfg;
+@@ -798,6 +809,89 @@
+ Bool msm_gl_active(void) { return G.on; }
+ 
+ /* ---------------- presentation ---------------- */
++
++/* Rotated screen (RandR rotation, driverIsPerformingTransform): the screen
++ * pixmap is W x H in the pool, the panel is fb xres x yres. Mapping from
++ * screen (x,y) to panel, by quarter turns (RandR sense, CCW):
++ *   1 (left):  (y, W-1-x)   2: (W-1-x, H-1-y)   3 (right): (H-1-y, x) */
++static void present_rotated(PixmapPtr spix, BoxPtr b, int n)
++{
++	int W = spix->drawable.width, H = spix->drawable.height, pitch = spix->devKind;
++
++	if (G.krot) {
++		static struct { uint16_t x1, y1, x2, y2; } rr[256];
++		struct a130_present_rot req;
++		int k = 0;
++		if (n > 256) {
++			BoxPtr e = RegionExtents(DamageRegion(G.damage));
++			rr[0].x1 = e->x1; rr[0].y1 = e->y1; rr[0].x2 = e->x2; rr[0].y2 = e->y2;
++			k = 1;
++		} else
++			for (int i = 0; i < n; i++, k++) {
++				rr[k].x1 = b[i].x1; rr[k].y1 = b[i].y1;
++				rr[k].x2 = b[i].x2; rr[k].y2 = b[i].y2;
++			}
++		req.src_off = 0;
++		req.src_pitch = pitch;
++		req.nrects = k;
++		req.rects = (uint32_t)(uintptr_t)rr;
++		req.src_w = W;
++		req.src_h = H;
++		req.rot = G.rot;
++		if (ioctl(G.pool_fd, A130_POOL_PRESENT_ROT, &req) == 0)
++			return;
++		xf86Msg(X_WARNING, "msm-gl: A130_POOL_PRESENT_ROT failed (%s), using CPU copy\n",
++			strerror(errno));
++		G.krot = FALSE;
++	}
++	/* CPU fallback: slow (uncached pool reads), but correct */
++	for (int i = 0; i < n; i++, b++) {
++		for (int y = b->y1; y < b->y2; y++) {
++			const uint16_t *s = (const uint16_t *)(G.base + y * pitch);
++			for (int x = b->x1; x < b->x2; x++) {
++				int px, py;
++				switch (G.rot) {
++				case 1:  px = y;         py = W - 1 - x; break;
++				case 2:  px = W - 1 - x; py = H - 1 - y; break;
++				default: px = H - 1 - y; py = x;         break;
++				}
++				*(uint16_t *)(G.fb + py * G.fb_pitch + px * 2) = s[x];
++			}
++		}
++	}
++}
++
++/* Called by the CRTC on every mode set (rotation is in RandR bits). */
++void msm_gl_set_rotation(ScreenPtr pScreen, Rotation rotation)
++{
++	int rot;
++	switch (rotation & 0xf) {
++	case RR_Rotate_90:  rot = 1; break;
++	case RR_Rotate_180: rot = 2; break;
++	case RR_Rotate_270: rot = 3; break;
++	default:            rot = 0; break;
++	}
++	if (!G.on || rot == G.rot)
++		return;
++	G.rot = rot;
++	msm_gl_screen_damage_all(pScreen);
++}
++
++/* Whole screen needs presenting (rotation or screen size changed). */
++void msm_gl_screen_damage_all(ScreenPtr pScreen)
++{
++	if (!G.on || !G.damage || !pScreen)
++		return;
++	PixmapPtr pix = pScreen->GetScreenPixmap(pScreen);
++	if (!pix)
++		return;
++	BoxRec box = { 0, 0, pix->drawable.width, pix->drawable.height };
++	RegionRec reg;
++	RegionInit(&reg, &box, 1);
++	DamageDamageRegion(&pix->drawable, &reg);
++	RegionUninit(&reg);
++}
++
+ static void present(ScreenPtr pScreen)
+ {
+ 	RegionPtr r = DamageRegion(G.damage);
+@@ -809,6 +903,12 @@
+ 	gpu_sync();
+ 	if (G.debug) gettimeofday(&t1, NULL);
+ 	BoxPtr b = RegionRects(r);
++	PixmapPtr spix = pScreen->GetScreenPixmap(pScreen);
++	int spitch = spix->devKind;
++	if (G.rot) {
++		present_rotated(spix, b, n);
++		goto done;
++	}
+ 	if (G.kpresent) {
+ 		/* adreno130.ko A130_POOL_PRESENT: the kernel reads the pool through
+ 		 * a cached mapping (after invalidating it) — far faster than our
+@@ -826,7 +926,7 @@
+ 				rr[k].x2 = b[i].x2; rr[k].y2 = b[i].y2;
+ 			}
+ 		req.src_off = 0;
+-		req.src_pitch = G.fb_pitch;
++		req.src_pitch = spitch;
+ 		req.nrects = k;
+ 		req.rects = (uint32_t)(uintptr_t)rr;
+ 		if (ioctl(G.pool_fd, A130_POOL_PRESENT, &req) == 0)
+@@ -839,7 +939,7 @@
+ 		int bytes = (b->x2 - b->x1) * 2;
+ 		for (int y = b->y1; y < b->y2; y++)
+ 			memcpy(G.fb + y * G.fb_pitch + b->x1 * 2,
+-			       G.base + y * G.fb_pitch + b->x1 * 2, bytes);
++			       G.base + y * spitch + b->x1 * 2, bytes);
+ 	}
+ done:
+ 	DamageEmpty(G.damage);
+@@ -895,6 +995,8 @@
+ 	G.no_solid = getenv("MSM_GL_NOSOLID") != NULL;
+ 	G.scissor = getenv("MSM_GL_SCISSOR") != NULL;
+ 	G.kpresent = !getenv("MSM_GL_CPUCOPY");   /* falls back by itself if unsupported */
++	G.krot = G.kpresent;
++	G.rot = 0;
+ 	if ((size_t)pMsm->fixed_info.line_length * pMsm->mode_info.yres > WIN_AREA / 2 ||
+ 	    pScrn->bitsPerPixel != 16) {
+ 		xf86Msg(X_INFO, "msm-gl: screen too large or not 16bpp, GPU accel off\n");
+diff -urN a/src/msm-gl.h b/src/msm-gl.h
+--- a/src/msm-gl.h	2026-11-12 20:32:00.284473198 -0500
++++ b/src/msm-gl.h	2026-11-12 20:32:00.285518286 -0500
+@@ -2,10 +2,14 @@
+ #ifndef MSM_GL_H
+ #define MSM_GL_H
+ 
++#include <X11/extensions/randr.h>
++
+ void *msm_gl_init(ScrnInfoPtr pScrn, MSMPtr pMsm);
+ void msm_gl_screen_init(ScreenPtr pScreen);
+ unsigned long msm_gl_mem_size(void);
+ Bool msm_gl_active(void);
++void msm_gl_set_rotation(ScreenPtr pScreen, Rotation rotation);
++void msm_gl_screen_damage_all(ScreenPtr pScreen);
+ 
+ Bool msm_gl_check_composite(int op, PicturePtr src, PicturePtr msk, PicturePtr dst);
+ Bool msm_gl_prepare_composite(int op, PicturePtr src, PicturePtr msk, PicturePtr dst,

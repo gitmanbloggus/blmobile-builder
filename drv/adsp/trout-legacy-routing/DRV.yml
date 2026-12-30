@@ -1,0 +1,9 @@
+name: trout-legacy-routing
+type: patch-series
+kernels: [2.6.32]
+boards: [htc-dream]
+config: ""
+build: {}
+ram_cost_kb: 0
+provenance: htcdreamfulldriverdecomp dsp/ (adsp-mp3 bring-up, 2026-11-12)
+note: AMSS 6225 AUDPP rejects AUDPP_CMD_ROUTING_MODE (replies msg id 0xffff, no ROUTING_ACK), so /dev/msm_mp3 stalls after "decoder status: init". Without PCM feedback, skip routing mode and send the decoder params directly.

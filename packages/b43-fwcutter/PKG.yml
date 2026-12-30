@@ -1,0 +1,17 @@
+name: b43-fwcutter
+version: 021
+release: 1
+desc: Broadcom b43 firmware extractor (HOST tool for b43-firmware)
+license: GPL-2.0
+arch: [any]
+host: true
+source: https://github.com/mbuesch/b43-tools/archive/refs/tags/b43-fwcutter-021.tar.gz
+sha256: afd6804a2f362ce939783477c14369dfaf25ca18f8c8e86fab3168b312d4bd4a
+depends: []
+makedepends: []
+build: |
+  make -C fwcutter -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  install -Dm755 fwcutter/b43-fwcutter "$PKGDIR/usr/bin/b43-fwcutter"
+  install -Dm644 fwcutter/b43-fwcutter.1 "$PKGDIR/usr/share/man/man1/b43-fwcutter.1"
+size_budget_kb: 256

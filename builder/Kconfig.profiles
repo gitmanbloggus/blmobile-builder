@@ -79,31 +79,15 @@ config BL_WM_FLUXBOX
 	bool "fluxbox (>=64MB, openbox alternative)"
 	select BL_PKG_FLUXBOX
 
-config BL_WM_TOUCHWIZ
-	bool "twaero (TouchWiz 2 lookalike; needs gtk3, >=128MB)"
-	select BL_PKG_TWAERO
-	select BL_PKG_GTK3
-	select BL_PKG_LIBEPOXY
-	select BL_PKG_LIBXI
-	select BL_PKG_ATK
-	select BL_PKG_GDK_PIXBUF
-	select BL_PKG_CAIRO
-	select BL_PKG_PANGO
-	select BL_PKG_GLIB
-	select BL_PKG_HARFBUZZ
-	select BL_PKG_LIBXML2
-	select BL_PKG_LIBFFI
-	select BL_PKG_LIBJPEG
-	select BL_PKG_LIBPNG
-	select BL_PKG_FONTCONFIG
-	select BL_PKG_FREETYPE
+config BL_WM_THYMEWM
+	bool "thymewm (LVGL shell + direct fbdev/X11 WM)"
+	select BL_PKG_THYMEWM
 	help
-	  Touchscreen home-screen shell: Xlib SubstructureRedirect WM core
-	  plus a GTK3 shell in one process. The .wgt home-screen widgets are
-	  drawn by native cairo painters, not WebKit (which does not build
-	  for this target), so only the two local clock widgets render; the
-	  network ones show as icon tiles. A static GTK3 build is large --
-	  raise CONFIG_BL_ROOTFS_MB to match.
+	  Mobile-first window manager and LVGL home-screen shell. Runs
+	  natively on /dev/fb0 with evdev touch/keypad input (no Xorg
+	  needed for the shell); X11 apps use the offscreen X server
+	  handoff. Statically linked, ~5MB including the Crazy Home Lite
+	  theme, widgets and apps catalogue.
 
 endchoice
 

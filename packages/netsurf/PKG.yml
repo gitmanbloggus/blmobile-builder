@@ -1,0 +1,51 @@
+name: netsurf
+version: 3.11
+release: 8
+desc: Touch-friendly NetSurf browser (SDL/X11 framebuffer frontend, Duktape JS, big toolbar/OSK, touch scrolling)
+license: GPL-2.0
+arch: [armv4t, armv5te, armv6]
+# netsurf-all bundles the browser with every NetSurf library (libcss,
+# libdom, libhubbub, libnsfb, ...) and the host tool nsgenbind.
+source: https://download.netsurf-browser.org/netsurf/releases/source-full/netsurf-all-3.11.tar.gz
+sha256: 4dea880ff3c2f698bfd62c982b259340f9abcd7f67e6c8eb2b32c61f71644b7b
+depends: [sdl, curl, libpng, libjpeg, freetype, zlib, font-dejavu-mono, ca-certificates]
+makedepends: []
+# Gotchas, all handled below:
+# - libnsfb only builds the SDL surface when pkg-config finds sdl; with no
+#   sdl.pc it silently falls back to the RAM surface and netsurf "runs"
+#   with no window at 100% CPU.
+# - The bundled libs install into an in-tree prefix whose .pc files must
+#   not get PKG_CONFIG_SYSROOT_DIR (the overlay ones must): pkg-config is
+#   wrapped to undo the sysroot prefix on that one path.
+# - nsgenbind and tools/convert_image are host tools: built with cleared
+#   cross flags, and convert_image gets a host libpng (none on the host).
+# - musl has iconv in libc, but NETSURF_USE_LIBICONV_PLUG=NO still links
+#   -liconv: an empty libiconv.a satisfies it.
+build: |
+  JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+  TOP="$PWD"; NS_INST="$TOP/inst-framebuffer"; export NS_INST
+  wget -q -O hostpng.tar.gz https://download.sourceforge.net/libpng/libpng-1.6.44.tar.gz
+  echo "8c25a7792099a0089fa1cc76c94260d0bb3f1ec52b93671b572f8bb61577b732  hostpng.tar.gz" | sha256sum -c -
+  mkdir hostpng-src && tar -xzf hostpng.tar.gz -C hostpng-src --strip-components=1
+  (cd hostpng-src && env -i PATH=/usr/bin:/bin ./configure -q --prefix="$TOP/hostpng" --disable-shared && env -i PATH=/usr/bin:/bin make -j$JOBS install >/dev/null)
+  mkdir -p pcwrap "$NS_INST/lib"
+  printf '#!/bin/sh\nout=$(/usr/bin/pkg-config "$@") || exit $?\n[ -n "$out" ] && printf "%%s\\n" "$out" | sed "s|$PKG_CONFIG_SYSROOT_DIR$NS_INST|$NS_INST|g"\nexit 0\n' > pcwrap/pkg-config
+  chmod +x pcwrap/pkg-config
+  TCBIN="$(dirname "$CC")"
+  "$TCBIN/arm-linux-musleabi-ar" rc "$NS_INST/lib/libiconv.a"
+  export PATH="$TOP/pcwrap:$TCBIN:$PATH"
+  (unset CFLAGS LDFLAGS CPPFLAGS PKG_CONFIG_LIBDIR PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR CC; make install -C nsgenbind HOST=x86_64-linux-gnu BUILD=x86_64-linux-gnu PREFIX="$NS_INST" NSSHARED="$TOP/buildsystem" Q=@ DESTDIR=)
+  LDFLAGS="-L$NS_INST/lib $LDFLAGS -static"; export LDFLAGS
+  unset CC
+  make -j$JOBS TARGET=framebuffer HOST=arm-linux-musleabi BUILD=x86_64-linux-gnu PREFIX=/usr \
+    NETSURF_CONFIG="CC=arm-linux-musleabi-gcc BUILD_LIBPNG_CFLAGS=-I$TOP/hostpng/include BUILD_LIBPNG_LDFLAGS='$TOP/hostpng/lib/libpng16.a -lz -lm' NETSURF_FB_FRONTEND=sdl NETSURF_FB_FONTLIB=freetype NETSURF_FB_FONTPATH=/usr/share/fonts/TTF NETSURF_USE_LIBICONV_PLUG=NO NETSURF_USE_DUKTAPE=YES NETSURF_USE_OPENSSL=NO NETSURF_USE_WEBP=NO NETSURF_USE_JPEGXL=NO NETSURF_USE_ROSPRITE=NO NETSURF_FB_RESPATH=/usr/share/netsurf/"
+  "$TCBIN/arm-linux-musleabi-nm" "$NS_INST/lib/libnsfb.a" | grep -q sdl_rtns || { echo "netsurf: libnsfb built without the SDL surface" >&2; exit 1; }
+package: |
+  install -Dm755 netsurf/nsfb "$PKGDIR/usr/bin/netsurf-fb"
+  "$STRIP" "$PKGDIR/usr/bin/netsurf-fb"
+  mkdir -p "$PKGDIR/usr/share/netsurf"
+  for f in Messages welcome.html quirks.css netsurf.png licence.html internal.css default.css credits.html adblock.css favicon.png; do cp -L "netsurf/frontends/framebuffer/res/$f" "$PKGDIR/usr/share/netsurf/"; done
+  install -Dm644 "$PKGFILES/start.html" "$PKGDIR/usr/share/netsurf/start.html"
+  install -Dm755 "$PKGFILES/netsurf" "$PKGDIR/usr/bin/netsurf"
+  install -Dm644 "$PKGFILES/netsurf.desktop" "$PKGDIR/usr/share/applications/netsurf.desktop"
+size_budget_kb: 8192

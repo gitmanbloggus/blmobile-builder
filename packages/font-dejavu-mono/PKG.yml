@@ -1,0 +1,21 @@
+name: font-dejavu-mono
+version: 2.37
+release: 1
+desc: DejaVu Sans Mono + Sans TTF (UTF-8 box drawing, blocks, braille for btop and terminals)
+license: Bitstream-Vera
+arch: [any]
+source: https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+sha256: fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7
+depends: [fontconfig]
+makedepends: []
+# Only the monospace faces plus regular DejaVu Sans (~1.4 MB, not the
+# ~5 MB family). Mono covers U+2500 box drawing and U+2580 blocks but has
+# no U+2800 braille, which btop's graphs use: fontconfig falls back to
+# DejaVu Sans for those (the X misc-fixed bitmaps have no braille either).
+build: |
+  ls ttf/DejaVuSansMono*.ttf
+package: |
+  mkdir -p "$PKGDIR/usr/share/fonts/TTF"
+  install -m644 ttf/DejaVuSansMono.ttf ttf/DejaVuSansMono-Bold.ttf ttf/DejaVuSans.ttf "$PKGDIR/usr/share/fonts/TTF/"
+  install -Dm644 LICENSE "$PKGDIR/usr/share/doc/font-dejavu-mono/LICENSE"
+size_budget_kb: 2048

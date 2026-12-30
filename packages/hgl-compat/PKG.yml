@@ -1,0 +1,21 @@
+name: hgl-compat
+version: 0.1.0
+release: 1
+desc: Adreno 130 GPU via the stock libhgl.so blob (libEGL.so.1, libGLESv1_CM.so.1, fbdev window)
+license: MIT
+# musl userland is the armv5te repo; code is built -march=armv6 (Dream only)
+arch: [armv5te, armv6]
+source: local
+sha256: skip
+depends: [musl]
+makedepends: []
+build: |
+  # Sources are synced from htcdreamfulldriverdecomp/hgl (sync-blmobile.sh).
+  # Needs python3 on the build host (stub generator). The proprietary
+  # libhgl.so is NOT part of this package: copy it from the phone's own
+  # /system dump to /usr/lib/hgl/libhgl.so (or set HGL_LIB). The kernel
+  # side is adreno130.ko (/dev/hw3d, /dev/pmem_gpu0, /dev/pmem_gpu1).
+  make CC="$CC" CFLAGS="${CFLAGS:--Os}" all
+package: |
+  make install DESTDIR="$PKGDIR"
+size_budget_kb: 1024

@@ -1,7 +1,7 @@
 name: xserver
 version: 1.12.4
-release: 4
-desc: Xorg server + KDrive Xfbdev, 1.12 era (matches xf86-video-msm; no GL/DRI; SDK for DDX)
+release: 6
+desc: Xorg server + KDrive Xfbdev + Xvfb, 1.12 era (matches xf86-video-msm; no GL/DRI; SDK for DDX)
 license: MIT
 arch: [armv4t, armv5te, armv6]
 source: https://www.x.org/releases/individual/xserver/xorg-server-1.12.4.tar.bz2
@@ -13,11 +13,10 @@ build: |
   # have a server to load into; the SDK (xorg-server.pc + sdk headers)
   # it installs is what DDX recipes build against. Xfbdev stays the
   # default `X` (see below); Xorg runs explicitly with an xorg.conf.
-  # (Needs -fPIC pixman for the shared dixmods: R_ARM_TLS_LE32.)
-  # have a server to load into; the SDK (xorg-server.pc + sdk headers)
-  # it installs is what DDX recipes build against. Xfbdev stays the
-  # default `X` (see below); Xorg runs explicitly with an xorg.conf.
-  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --localstatedir=/var --enable-xorg --disable-xvfb --disable-xnest --disable-xephyr --disable-dmx --disable-glx --disable-dri --disable-dri2 --disable-xv --disable-xvmc --enable-kdrive --enable-xfbdev --enable-kdrive-evdev --disable-config-udev --disable-config-hal --disable-config-wscons --disable-docs --disable-devel-docs --disable-selective-werror --with-default-font-path=/usr/share/fonts/misc:unscaled,/usr/share/fonts/cursor:unscaled --with-xkb-path=/usr/share/X11/xkb --with-xkb-bin-directory=/usr/bin CC="$CC" CFLAGS="$CFLAGS -D_GNU_SOURCE" LDFLAGS="$LDFLAGS"
+  # Xvfb is the offscreen server used by ThymeWM's X11 app handoff.
+  # (Needs -fPIC pixman for the shared dixmods: R_ARM_TLS_LE32;
+  #  -fcommon keeps 1.12-era test objects linking with GCC 10+.)
+  ./configure --host=arm-linux-musleabi --prefix=/usr --sysconfdir=/etc --localstatedir=/var --enable-xorg --enable-xvfb --disable-xnest --disable-xephyr --disable-dmx --disable-glx --disable-dri --disable-dri2 --disable-xv --disable-xvmc --enable-kdrive --enable-xfbdev --enable-kdrive-evdev --disable-config-udev --disable-config-hal --disable-config-wscons --disable-docs --disable-devel-docs --disable-selective-werror --with-default-font-path=/usr/share/fonts/misc:unscaled,/usr/share/fonts/cursor:unscaled --with-xkb-path=/usr/share/X11/xkb --with-xkb-bin-directory=/usr/bin CC="$CC" CFLAGS="$CFLAGS -fcommon -D_GNU_SOURCE" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 package: |
   make install DESTDIR="$PKGDIR"

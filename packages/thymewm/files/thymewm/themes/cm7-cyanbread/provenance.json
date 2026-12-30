@@ -1,0 +1,19 @@
+{
+  "source_rom": "backflip+mb300+-+CM7.2.0+mb300+TV+2.3.7+(+upload+minhtri).zip",
+  "framework_res": "system/framework/framework-res.apk",
+  "theme_apk": "system/app/Cyanbread.apk",
+  "imported": [
+    "btn_normal",
+    "btn_primary",
+    "menu_bg",
+    "nav_back",
+    "nav_home",
+    "nav_recent",
+    "panel_bg",
+    "search_bg",
+    "toast_bg",
+    "about",
+    "settings",
+    "themes"
+  ]
+}

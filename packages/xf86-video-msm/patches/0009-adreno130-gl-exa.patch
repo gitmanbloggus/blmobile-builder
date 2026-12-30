@@ -1,0 +1,1139 @@
+Adreno 130 acceleration for EXA through libhgl (hgl-compat's libEGL.so.1 /
+libGLESv1_CM.so.1, dlopen'ed: X still works without them). Screen and
+offscreen pixmaps move into the GPU-visible EBI1 window area; Composite
+(Src/Over, a8/argb/xrgb/565 sources, a8/argb masks, 1x1 solids) and Solid run
+on the GPU; damage is copied to /dev/fb0 by the CPU. See src/msm-gl.c.
+MSM_GL=0 disables, MSM_GL_DEBUG=1/2 logs fallbacks/counters.
+
+diff -urN a/src/Makefile.am b/src/Makefile.am
+--- a/src/Makefile.am	2026-11-11 19:18:25.676639966 -0500
++++ b/src/Makefile.am	2026-11-11 19:18:25.677610205 -0500
+@@ -1,4 +1,4 @@
+-msm_drv_la_LIBADD =
++msm_drv_la_LIBADD = -ldl
+ 
+ MSM_DRI_SRCS=
+ 
+@@ -23,6 +23,7 @@
+ 	 msm-swrender.c \
+ 	 msm-swalignedcopy.c \
+ 	 msm-exa.c \
++	 msm-gl.c \
+ 	 msm-output.c \
+ 	 msm-display.c \
+ 	 msm-cursor.c \
+diff -urN a/src/msm-driver.c b/src/msm-driver.c
+--- a/src/msm-driver.c	2026-11-11 19:18:25.679948176 -0500
++++ b/src/msm-driver.c	2026-11-11 19:18:25.680696470 -0500
+@@ -46,6 +46,7 @@
+ #include "dixstruct.h"
+ 
+ #include "msm.h"
++#include "msm-gl.h"
+ #include "msm-drm.h"
+ 
+ #if USEDRI
+@@ -920,7 +921,13 @@
+ 
+    xf86LoadSubModule(pScrn, "fb");
+ 
+-   if (!fbScreenInit(pScreen, pMsm->fbmem,
++   /* Adreno 130 via libhgl: X then lives in GPU-visible pmem and damage is
++    * copied to the framebuffer (msm-gl.c). MSM_GL=0 disables it. */
++   pMsm->glShadow = NULL;
++   if (pMsm->accel && !(getenv("MSM_GL") && !strcmp(getenv("MSM_GL"), "0")))
++      pMsm->glShadow = msm_gl_init(pScrn, pMsm);
++
++   if (!fbScreenInit(pScreen, pMsm->glShadow ? pMsm->glShadow : pMsm->fbmem,
+ 		     pScrn->virtualX, pScrn->virtualY,
+ 		     pScrn->xDpi, pScrn->yDpi,
+ 		     pScrn->displayWidth, pScrn->bitsPerPixel)) {
+@@ -929,6 +936,8 @@
+       return FALSE;
+    }
+ 
++   msm_gl_screen_init(pScreen);
++
+    /* Set up the color information for the visual(s) */
+ 
+    if (pScrn->bitsPerPixel > 8) {
+diff -urN a/src/msm-exa.c b/src/msm-exa.c
+--- a/src/msm-exa.c	2026-11-11 19:18:25.681347155 -0500
++++ b/src/msm-exa.c	2026-11-11 19:18:25.682024571 -0500
+@@ -38,6 +38,7 @@
+ #include "exa.h"
+ 
+ #include "msm.h"
++#include "msm-gl.h"
+ #include "msm-drm.h"
+ #include "msm-render.h"
+ 
+@@ -716,6 +717,25 @@
+     free(dpriv);
+ }
+ 
++static Bool
++MSMGLPrepareCopy(PixmapPtr s, PixmapPtr d, int dx, int dy, int alu, Pixel pm)
++{
++   return FALSE;
++}
++
++static void
++MSMGLWaitMarker(ScreenPtr pScreen, int marker)
++{
++   msm_gl_wait();
++}
++
++static Bool
++MSMGLPrepareAccess(PixmapPtr p, int index)
++{
++   msm_gl_prepare_access(p);
++   return TRUE;
++}
++
+ Bool
+ MSMSetupExa(ScreenPtr pScreen)
+ {
+@@ -739,6 +759,11 @@
+    pExa->exa_minor = 2;
+ 
+    pExa->memoryBase = pMsm->fbmem;
++   pExa->memorySize = pMsm->fixed_info.smem_len;
++   if (pMsm->glShadow) {
++      pExa->memoryBase = pMsm->glShadow;
++      pExa->memorySize = msm_gl_mem_size();
++   }
+ 
+    pExa->maxX = pMsm->mode_info.xres_virtual;
+    pExa->maxY = pMsm->mode_info.yres_virtual;
+@@ -747,7 +772,6 @@
+ 
+    pExa->offScreenBase =
+        (pMsm->fixed_info.line_length * pMsm->mode_info.yres);
+-   pExa->memorySize = pMsm->fixed_info.smem_len;
+ 
+    /* Align pixmap offsets along page boundaries */
+    pExa->pixmapOffsetAlign = 4096;
+@@ -822,5 +846,27 @@
+    }
+ #endif
+ 
++   if (pMsm->glShadow) {
++      /* Adreno 130: Solid + Composite on the GPU. The MDP cannot reach the
++       * GPU pool, so Copy falls back to software. */
++      pExa->PrepareSolid = msm_gl_prepare_solid;
++      pExa->Solid = msm_gl_solid;
++      pExa->DoneSolid = msm_gl_done_solid;
++      pExa->PrepareCopy = MSMGLPrepareCopy;
++      pExa->CheckComposite = msm_gl_check_composite;
++      pExa->PrepareComposite = msm_gl_prepare_composite;
++      pExa->Composite = msm_gl_composite;
++      pExa->DoneComposite = msm_gl_done_composite;
++      pExa->WaitMarker = MSMGLWaitMarker;
++      pExa->PrepareAccess = MSMGLPrepareAccess;
++      pExa->UploadToScreen = NULL;
++      pExa->DownloadFromScreen = NULL;
++      /* Pixmaps start on a screen row (EXA_ALIGN is modulo-based, so a
++       * non-power-of-two alignment is fine): full-width 16bpp pixmaps are then
++       * bands of msm-gl's single render surface. */
++      pExa->pixmapOffsetAlign = pMsm->fixed_info.line_length;
++      xf86DrvMsg(pScrn->scrnIndex, X_INFO, "EXA: Adreno 130 Solid/Composite, software Copy\n");
++   }
++
+    return exaDriverInit(pScreen, pMsm->pExa);
+ }
+diff -urN a/src/msm-gl.c b/src/msm-gl.c
+--- a/src/msm-gl.c	1969-12-31 19:00:00.000000000 -0500
++++ b/src/msm-gl.c	2026-11-11 19:18:25.682712067 -0500
+@@ -0,0 +1,950 @@
++/* msm-gl.c — Adreno 130 (GLES 1.x via libhgl/hgl-compat) acceleration for EXA.
++ *
++ * Neither engine can reach the other's memory on MSM7201A + android-msm
++ * 2.6.32: the GPU only addresses its pmem pools (SMI/EBI1), the framebuffer
++ * lives in system RAM, and the MDP only blits real android-pmem or fb memory
++ * (the GPU pools are emulated by adreno130.ko). So when the GPU is used:
++ *
++ *  - X's screen + EXA offscreen memory = the EBI1 "window area" (first
++ *    0x12c000 bytes of /dev/pmem_gpu1, which libhgl reserves for window
++ *    buffers). Linear, CPU-visible through our own mapping of the pool.
++ *  - Render targets: one EGL window surface per destination geometry
++ *    (offset/size/pitch), built from a Donut egl_native_window_t whose
++ *    buffer offset is the pixmap's offset in that area. Cached.
++ *  - Sources/masks: GL textures uploaded from pixmap memory, cached by
++ *    geometry, invalidated whenever the CPU or GPU may have written there.
++ *  - Presentation: damage on the screen pixmap is copied to /dev/fb0 by the
++ *    CPU from the block handler (MDP cannot read the shadow).
++ *
++ * Supported: Composite Src/Over, src a8r8g8b8/x8r8g8b8/r5g6b5/a8 or a 1x1
++ * repeating solid, optional a8/a8r8g8b8 (non component-alpha) mask, 16bpp
++ * destination, no transforms; Solid fills (GXcopy). Everything else falls
++ * back to software through EXA.
++ *
++ * Disable with Option "GPUAccel" "off". Set MSM_GL_DEBUG=1 for counters.
++ */
++#ifdef HAVE_CONFIG_H
++#include "config.h"
++#endif
++
++#include <dlfcn.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/mman.h>
++#include <sys/time.h>
++#include <unistd.h>
++
++#include "xf86.h"
++#include "exa.h"
++#include "picturestr.h"
++#include "damage.h"
++#include "msm.h"
++#include "msm-gl.h"
++
++/* ---------------- GL/EGL entry points (dlopen'ed) ---------------- */
++typedef void *EGLDisplay, *EGLConfig, *EGLSurface, *EGLContext;
++typedef int EGLint;
++typedef unsigned GLenum, GLuint;
++
++static struct {
++	EGLDisplay (*GetDisplay)(void *);
++	int (*Initialize)(EGLDisplay, EGLint *, EGLint *);
++	int (*ChooseConfig)(EGLDisplay, const EGLint *, EGLConfig *, EGLint, EGLint *);
++	EGLSurface (*CreateWindowSurface)(EGLDisplay, EGLConfig, void *, const EGLint *);
++	int (*DestroySurface)(EGLDisplay, EGLSurface);
++	EGLContext (*CreateContext)(EGLDisplay, EGLConfig, EGLContext, const EGLint *);
++	int (*MakeCurrent)(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
++	EGLint (*GetError)(void);
++	int (*Terminate)(EGLDisplay);
++
++	void (*Viewport)(int, int, int, int);
++	void (*MatrixMode)(GLenum);
++	void (*LoadIdentity)(void);
++	void (*Orthof)(float, float, float, float, float, float);
++	void (*Enable)(GLenum);
++	void (*Disable)(GLenum);
++	void (*BlendFunc)(GLenum, GLenum);
++	void (*Scissor)(int, int, int, int);
++	void (*ClearColor)(float, float, float, float);
++	void (*Clear)(unsigned);
++	void (*GenTextures)(int, GLuint *);
++	void (*DeleteTextures)(int, const GLuint *);
++	void (*BindTexture)(GLenum, GLuint);
++	void (*ActiveTexture)(GLenum);
++	void (*ClientActiveTexture)(GLenum);
++	void (*TexParameteri)(GLenum, GLenum, int);
++	void (*TexImage2D)(GLenum, int, int, int, int, int, GLenum, GLenum, const void *);
++	void (*TexSubImage2D)(GLenum, int, int, int, int, int, GLenum, GLenum, const void *);
++	void (*TexEnvi)(GLenum, GLenum, int);
++	void (*PixelStorei)(GLenum, int);
++	void (*EnableClientState)(GLenum);
++	void (*DisableClientState)(GLenum);
++	void (*VertexPointer)(int, GLenum, int, const void *);
++	void (*TexCoordPointer)(int, GLenum, int, const void *);
++	void (*Color4f)(float, float, float, float);
++	void (*DrawArrays)(GLenum, int, int);
++	void (*Flush)(void);
++	void (*Finish)(void);
++} gl;
++
++#define GL_TEXTURE_2D 0x0DE1
++#define GL_BLEND 0x0BE2
++#define GL_SCISSOR_TEST 0x0C11
++#define GL_DITHER 0x0BD0
++#define GL_ZERO 0
++#define GL_ONE 1
++#define GL_ONE_MINUS_SRC_ALPHA 0x0303
++#define GL_FLOAT 0x1406
++#define GL_UNSIGNED_BYTE 0x1401
++#define GL_UNSIGNED_SHORT_5_6_5 0x8363
++#define GL_RGB 0x1907
++#define GL_RGBA 0x1908
++#define GL_ALPHA 0x1906
++#define GL_TRIANGLES 4
++#define GL_VERTEX_ARRAY 0x8074
++#define GL_TEXTURE_COORD_ARRAY 0x8078
++#define GL_TEXTURE_MIN_FILTER 0x2801
++#define GL_TEXTURE_MAG_FILTER 0x2800
++#define GL_TEXTURE_WRAP_S 0x2802
++#define GL_TEXTURE_WRAP_T 0x2803
++#define GL_CLAMP_TO_EDGE 0x812F
++#define GL_NEAREST 0x2600
++#define GL_TEXTURE_ENV 0x2300
++#define GL_TEXTURE_ENV_MODE 0x2200
++#define GL_MODULATE 0x2100
++#define GL_REPLACE 0x1E01
++#define GL_COMBINE 0x8570
++#define GL_COMBINE_RGB 0x8571
++#define GL_COMBINE_ALPHA 0x8572
++#define GL_SRC0_RGB 0x8580
++#define GL_SRC1_RGB 0x8581
++#define GL_SRC0_ALPHA 0x8588
++#define GL_SRC1_ALPHA 0x8589
++#define GL_OPERAND0_RGB 0x8590
++#define GL_OPERAND1_RGB 0x8591
++#define GL_OPERAND0_ALPHA 0x8598
++#define GL_OPERAND1_ALPHA 0x8599
++#define GL_PREVIOUS 0x8578
++#define GL_PRIMARY_COLOR 0x8577
++#define GL_SRC_COLOR 0x0300
++#define GL_SRC_ALPHA 0x0302
++#define GL_TEXTURE 0x1702
++#define GL_TEXTURE0 0x84C0
++#define GL_TEXTURE1 0x84C1
++#define GL_PROJECTION 0x1701
++#define GL_MODELVIEW 0x1700
++#define GL_COLOR_BUFFER_BIT 0x4000
++#define GL_UNPACK_ALIGNMENT 0x0CF5
++
++/* ---------------- state ---------------- */
++/* adreno130.ko pool ioctl (kernel/adreno130/adreno130.c) */
++#define A130_POOL_PRESENT _IOW('p', 0x80, struct { uint32_t a, b, c, d; })
++#define WIN_AREA      0x12c000u     /* libhgl's reserved EBI1 window area */
++#define NWIN_MAGIC    0x600913u
++#define NWIN_SIZE     0xbcu
++#define N_SURF        16
++#define N_TEX         32
++#define MAX_QUADS     512
++
++struct nwin { uint32_t w[NWIN_SIZE / 4]; };
++
++struct surf {                    /* render target, keyed by geometry */
++	uint32_t off, w, h, pitch;
++	struct nwin nw;
++	EGLSurface s;
++	unsigned lru;
++};
++
++struct tex {                     /* sampled pixmap, keyed by geometry+format */
++	uint32_t off, w, h, pitch, fmt;
++	GLuint id;
++	int tw, th;                  /* power-of-two allocation */
++	Bool dirty;
++	unsigned lru;
++};
++
++static struct {
++	Bool on;
++	int debug;
++	Bool no_comp, no_solid;      /* MSM_GL_NOCOMP / MSM_GL_NOSOLID: bisecting aids */
++	Bool scissor;                /* MSM_GL_SCISSOR */
++	Bool kpresent;               /* use adreno130.ko A130_POOL_PRESENT */
++	void *hegl, *hgles;
++	EGLDisplay dpy;
++	EGLConfig cfg;
++	EGLContext ctx;
++	int pool_fd;
++	uint8_t *base;               /* CPU mapping of the window area */
++	struct surf surf[N_SURF];
++	struct tex tex[N_TEX];
++	struct surf *cur;
++	uint32_t ybase;              /* first row of the current dst in the big surface */
++	int bx0, by0, bx1, by1;      /* bbox of quads drawn since the last finish */
++	unsigned tick;
++	Bool pending;                /* GPU work not yet finished */
++	uint8_t *scratch;            /* texture repack buffer */
++	size_t scratch_len;
++
++	/* batching: quads accumulate while consecutive ops share this state */
++	struct key { void *surf; int kind; GLuint src, msk; float c[4]; } key;
++	Bool key_valid;
++
++	/* current composite op */
++	PixmapPtr dst;
++	int op;
++	Bool solid_src;
++	float solid[4];              /* premultiplied */
++	struct tex *src_t, *msk_t;
++	int nq;
++	float v[MAX_QUADS * 12], t0[MAX_QUADS * 12], t1[MAX_QUADS * 12];
++
++	/* presentation */
++	int fb_fd;
++	uint8_t *fb;
++	int fb_pitch;
++	DamagePtr damage;
++	ScreenBlockHandlerProcPtr BlockHandler;
++	CreateScreenResourcesProcPtr CreateScreenResources;
++
++	unsigned long n_comp, n_quads, n_solid, n_tex_up, n_fallback, n_present;
++	unsigned long long us_sync, us_copy;
++	unsigned long n_check, n_prep, n_access;
++} G;
++
++#define DBG(...) do { if (G.debug) ErrorF("msm-gl: " __VA_ARGS__); } while (0)
++
++/* ---------------- helpers ---------------- */
++static Bool load_syms(void)
++{
++	G.hegl = dlopen("libEGL.so.1", RTLD_NOW | RTLD_GLOBAL);
++	G.hgles = G.hegl ? dlopen("libGLESv1_CM.so.1", RTLD_NOW | RTLD_GLOBAL) : NULL;
++	if (!G.hgles) {
++		xf86Msg(X_INFO, "msm-gl: libEGL/libGLESv1_CM not available (%s), GPU accel off\n",
++			dlerror());
++		return FALSE;
++	}
++#define E(f) if (!(*(void **)&gl.f = dlsym(G.hegl, "egl" #f))) goto miss;
++#define L(f) if (!(*(void **)&gl.f = dlsym(G.hgles, "gl" #f))) goto miss;
++	E(GetDisplay) E(Initialize) E(ChooseConfig) E(CreateWindowSurface) E(DestroySurface)
++	E(CreateContext) E(MakeCurrent) E(GetError) E(Terminate)
++	L(Viewport) L(MatrixMode) L(LoadIdentity) L(Orthof) L(Enable) L(Disable) L(BlendFunc)
++	L(Scissor) L(ClearColor) L(Clear) L(GenTextures) L(DeleteTextures) L(BindTexture)
++	L(ActiveTexture) L(ClientActiveTexture) L(TexParameteri) L(TexImage2D) L(TexSubImage2D)
++	L(TexEnvi) L(PixelStorei) L(EnableClientState) L(DisableClientState) L(VertexPointer)
++	L(TexCoordPointer) L(Color4f) L(DrawArrays) L(Flush) L(Finish)
++#undef E
++#undef L
++	return TRUE;
++miss:
++	xf86Msg(X_WARNING, "msm-gl: missing GL entry point (%s), GPU accel off\n", dlerror());
++	return FALSE;
++}
++
++static void flush_quads(void);
++
++static void reset_bbox(void)
++{
++	G.bx0 = G.by0 = 1 << 20;
++	G.bx1 = G.by1 = -1;
++}
++
++static void gpu_sync(void)
++{
++	flush_quads();
++	if (G.pending) {
++		gl.Finish();
++		G.pending = FALSE;
++	}
++	reset_bbox();
++}
++
++/* Mark textures overlapping [off, off+len) stale. */
++static void invalidate(uint32_t off, uint32_t len)
++{
++	for (int i = 0; i < N_TEX; i++) {
++		struct tex *t = &G.tex[i];
++		if (t->id && t->off < off + len && off < t->off + t->pitch * t->h)
++			t->dirty = TRUE;
++	}
++}
++
++static uint32_t pix_off(PixmapPtr p) { return exaGetPixmapOffset(p); }
++
++static void invalidate_pixmap(PixmapPtr p)
++{
++	invalidate(pix_off(p), exaGetPixmapPitch(p) * p->drawable.height);
++}
++
++/* Render target. libhgl only renders window surfaces above a minimum size,
++ * ignores the stride field (rows are `width` pixels apart) and only writes the
++ * pixels it draws. So X uses ONE 320 x 1920 surface over the whole window
++ * area, and EXA is told to give every pixmap a 640-byte pitch and a row-aligned
++ * offset: each 16bpp pixmap is then just a band of rows [off/640, +h) of it. */
++#define BIG_W    320
++#define BIG_PITCH (BIG_W * 2)
++#define BIG_H    (WIN_AREA / BIG_PITCH)
++
++#define WIN_ROWS 480         /* window height libhgl renders reliably (= screen) */
++
++static void reset_bbox(void);
++
++/* Create (or fetch) the 320 x WIN_ROWS window starting at row y0. */
++static struct surf *surface_at(uint32_t y0)
++{
++	struct surf *s, *victim = &G.surf[0];
++	for (int i = 0; i < N_SURF; i++) {
++		s = &G.surf[i];
++		if (s->s && s->off == y0)
++			goto found;
++		if (!victim->s)
++			continue;
++		if (!s->s || s->lru < victim->lru)
++			victim = s;
++	}
++	s = victim;
++	if (s->s) {
++		flush_quads();
++		if (G.cur == s) {
++			gl.MakeCurrent(G.dpy, NULL, NULL, NULL);
++			G.cur = NULL;
++		}
++		gl.DestroySurface(G.dpy, s->s);
++		s->s = NULL;
++	}
++	memset(&s->nw, 0, sizeof s->nw);
++	s->nw.w[0x00 / 4] = NWIN_MAGIC;
++	s->nw.w[0x04 / 4] = NWIN_SIZE;
++	s->nw.w[0x0c / 4] = BIG_W;
++	s->nw.w[0x10 / 4] = WIN_ROWS;
++	s->nw.w[0x14 / 4] = BIG_W;
++	s->nw.w[0x1c / 4] = y0 * BIG_PITCH;
++	((uint8_t *)s->nw.w)[0x38] = 1;
++	s->s = gl.CreateWindowSurface(G.dpy, G.cfg, &s->nw, NULL);
++	if (!s->s) {
++		DBG("CreateWindowSurface at row %u failed 0x%x\n", y0, gl.GetError());
++		return NULL;
++	}
++	s->off = y0;
++found:
++	s->lru = ++G.tick;
++	if (G.cur != s) {
++		flush_quads();
++		G.key_valid = FALSE;
++		if (!gl.MakeCurrent(G.dpy, s->s, s->s, G.ctx)) {
++			DBG("MakeCurrent failed 0x%x\n", gl.GetError());
++			return NULL;
++		}
++		G.cur = s;
++		reset_bbox();
++		gl.Viewport(0, 0, BIG_W, WIN_ROWS);
++		gl.MatrixMode(GL_PROJECTION);
++		gl.LoadIdentity();
++		gl.Orthof(0, BIG_W, WIN_ROWS, 0, -1, 1);     /* X coordinates, y down */
++		gl.MatrixMode(GL_MODELVIEW);
++		gl.LoadIdentity();
++		gl.Disable(GL_DITHER);
++		gl.EnableClientState(GL_VERTEX_ARRAY);
++	}
++	return s;
++}
++
++/* Render target for a pixmap. libhgl only renders window surfaces above a
++ * minimum size and ignores the stride field (rows are `width` px apart), but
++ * only writes the pixels it draws. So a full-width 16bpp pixmap (640-byte
++ * pitch, row-aligned offset) is a band of rows inside a 320 x 480 window
++ * placed at its first row; quads are offset by G.ybase within that window. */
++static struct surf *get_surf(PixmapPtr p)
++{
++	uint32_t off = pix_off(p), h = p->drawable.height, row;
++	if (p->drawable.bitsPerPixel != 16 || exaGetPixmapPitch(p) != BIG_PITCH ||
++	    off % BIG_PITCH || h > WIN_ROWS || off + BIG_PITCH * h > WIN_AREA)
++		return NULL;
++	row = off / BIG_PITCH;
++	uint32_t y0 = row + WIN_ROWS > BIG_H ? BIG_H - WIN_ROWS : row;
++	/* reuse the current window if the pixmap already fits inside it */
++	if (G.cur && G.cur->s && row >= G.cur->off && row + h <= G.cur->off + WIN_ROWS)
++		y0 = G.cur->off;
++	struct surf *s = surface_at(y0);
++	if (!s)
++		return NULL;
++	G.ybase = row - y0;
++	return s;
++}
++
++static Bool make_big_surface(void)
++{
++	if (!surface_at(0))
++		return FALSE;
++	/* The first draw in a process corrupts unrelated rows; burn it on a
++	 * zero-area triangle (verified on device, hgl/surf-layout.c). */
++	static const float z[6];
++	gl.VertexPointer(2, GL_FLOAT, 0, z);
++	gl.DrawArrays(GL_TRIANGLES, 0, 3);
++	gl.Finish();
++	return TRUE;
++}
++
++static int pot(int x) { int p = 1; while (p < x) p <<= 1; return p; }
++
++static Bool fmt_ok_src(uint32_t f)
++{
++	return f == PICT_a8r8g8b8 || f == PICT_x8r8g8b8 || f == PICT_r5g6b5 || f == PICT_a8;
++}
++
++/* Upload (or reuse) a texture for pixmap p in picture format fmt. */
++static struct tex *get_tex(PixmapPtr p, uint32_t fmt)
++{
++	uint32_t off = pix_off(p), w = p->drawable.width, h = p->drawable.height,
++		 pitch = exaGetPixmapPitch(p);
++	struct tex *t, *victim = &G.tex[0];
++	for (int i = 0; i < N_TEX; i++) {
++		t = &G.tex[i];
++		if (t->id && t->off == off && t->w == w && t->h == h && t->pitch == pitch && t->fmt == fmt) {
++			if (!t->dirty)
++				goto done;
++			goto upload;
++		}
++		if (!victim->id)
++			continue;
++		if (!t->id || t->lru < victim->lru)
++			victim = t;
++	}
++	t = victim;
++	if (!t->id)
++		gl.GenTextures(1, &t->id);
++	t->off = off; t->w = w; t->h = h; t->pitch = pitch; t->fmt = fmt;
++	t->tw = 0;
++upload:
++	gpu_sync();     /* GPU may still be writing this memory */
++	{
++		const uint8_t *src = G.base + off;
++		GLenum gf, gt;
++		int bpp;
++		switch (fmt) {
++		case PICT_a8:      gf = GL_ALPHA; gt = GL_UNSIGNED_BYTE; bpp = 1; break;
++		case PICT_r5g6b5:  gf = GL_RGB;   gt = GL_UNSIGNED_SHORT_5_6_5; bpp = 2; break;
++		default:           gf = GL_RGBA;  gt = GL_UNSIGNED_BYTE; bpp = 4; break;
++		}
++		size_t need = (size_t)w * h * bpp;
++		if (need > G.scratch_len) {
++			free(G.scratch);
++			G.scratch = malloc(need);
++			G.scratch_len = G.scratch ? need : 0;
++			if (!G.scratch)
++				return NULL;
++		}
++		uint8_t *d = G.scratch;
++		for (uint32_t y = 0; y < h; y++, src += pitch) {
++			if (bpp == 4) {
++				const uint32_t *s32 = (const uint32_t *)src;
++				for (uint32_t x = 0; x < w; x++, d += 4) {
++					uint32_t px = s32[x];   /* a8r8g8b8 -> RGBA bytes */
++					d[0] = px >> 16; d[1] = px >> 8; d[2] = px;
++					d[3] = fmt == PICT_x8r8g8b8 ? 0xff : px >> 24;
++				}
++			} else {
++				memcpy(d, src, w * bpp);
++				d += w * bpp;
++			}
++		}
++		flush_quads();
++		G.key_valid = FALSE;      /* binding changes below */
++		gl.BindTexture(GL_TEXTURE_2D, t->id);
++		gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
++		int tw = pot(w), th = pot(h);
++		if (tw != t->tw || th != t->th) {
++			gl.TexImage2D(GL_TEXTURE_2D, 0, gf, tw, th, 0, gf, gt, NULL);
++			gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++			gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++			gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++			gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++			t->tw = tw; t->th = th;
++		}
++		gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, gf, gt, G.scratch);
++		t->dirty = FALSE;
++		G.n_tex_up++;
++	}
++done:
++	t->lru = ++G.tick;
++	return t;
++}
++
++/* ---------------- EXA: Composite ---------------- */
++static Bool is_solid(PicturePtr p)
++{
++	if (!p->pDrawable)
++		return p->pSourcePict && p->pSourcePict->type == SourcePictTypeSolidFill;
++	return p->repeat && p->pDrawable->width == 1 && p->pDrawable->height == 1;
++}
++
++Bool msm_gl_check_composite(int op, PicturePtr src, PicturePtr msk, PicturePtr dst)
++{
++	if (!G.on || G.no_comp)
++		return FALSE;
++	G.n_check++;
++#define NO(why) do { G.n_fallback++; DBG("fallback: %s (op %d, src fmt 0x%x, dst fmt 0x%x)\n", why, op, \
++		src->pDrawable ? src->format : 0, dst->format); return FALSE; } while (0)
++	if (op != PictOpSrc && op != PictOpOver && op != PictOpAdd && op != PictOpOutReverse)
++		NO("op");
++	if (dst->format != PICT_r5g6b5)
++		NO("dst format");
++	if (!is_solid(src) && (!src->pDrawable || src->transform || src->repeat))
++		NO("src kind");
++	if (src->pDrawable && !fmt_ok_src(src->format))
++		NO("src format");
++	if (msk) {
++		if (msk->componentAlpha ||
++		    (!is_solid(msk) && (!msk->pDrawable || msk->transform || msk->repeat)))
++			NO("mask kind");
++		if (msk->pDrawable && msk->format != PICT_a8 && msk->format != PICT_a8r8g8b8)
++			NO("mask format");
++		if (is_solid(src) && is_solid(msk))
++			NO("solid+solid");
++	}
++	return TRUE;
++#undef NO
++}
++
++static void read_solid(PicturePtr p, float c[4])
++{
++	uint32_t v;
++	if (!p->pDrawable) {
++		v = p->pSourcePict->solidFill.color;   /* a8r8g8b8 */
++		goto out;
++	}
++	PixmapPtr px = (PixmapPtr)p->pDrawable;   /* 1x1 pixmap drawable */
++	gpu_sync();
++	const uint8_t *m = G.base + pix_off(px);
++	switch (p->format) {
++	case PICT_a8: v = (uint32_t)m[0] << 24; break;
++	case PICT_r5g6b5: {
++		uint16_t s = *(const uint16_t *)m;
++		v = 0xff000000u | ((s >> 11) * 255 / 31) << 16 | (((s >> 5) & 63) * 255 / 63) << 8 |
++		    (s & 31) * 255 / 31;
++		break;
++	}
++	case PICT_x8r8g8b8: v = *(const uint32_t *)m | 0xff000000u; break;
++	default: v = *(const uint32_t *)m; break;
++	}
++out:
++	c[0] = ((v >> 16) & 255) / 255.f;
++	c[1] = ((v >> 8) & 255) / 255.f;
++	c[2] = (v & 255) / 255.f;
++	c[3] = (v >> 24) / 255.f;
++}
++
++/* Texture unit env: unit sampling an "alpha-only" (a8) or RGBA source. */
++static void env_src(Bool modulate_with_primary)
++{
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, modulate_with_primary ? GL_MODULATE : GL_REPLACE);
++}
++
++/* Mask unit: result = previous * mask.alpha (all four channels, premultiplied). */
++static void env_mask(GLenum prev)
++{
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_MODULATE);
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_SRC0_RGB, prev);
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_RGB, GL_SRC_COLOR);
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_SRC1_RGB, GL_TEXTURE);
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_OPERAND1_RGB, GL_SRC_ALPHA);
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, GL_MODULATE);
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_SRC0_ALPHA, prev);
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_ALPHA, GL_SRC_ALPHA);
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_SRC1_ALPHA, GL_TEXTURE);
++	gl.TexEnvi(GL_TEXTURE_ENV, GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
++}
++Bool msm_gl_prepare_composite(int op, PicturePtr src, PicturePtr msk, PicturePtr dst,
++			      PixmapPtr psrc, PixmapPtr pmsk, PixmapPtr pdst)
++{
++	if (!G.on)
++		return FALSE;
++	G.n_prep++;
++	if (!get_surf(pdst)) {
++		G.n_fallback++;
++		DBG("prepare: dst not a band (bpp %d pitch %d off 0x%x h %d)\n", pdst->drawable.bitsPerPixel,
++		    exaGetPixmapPitch(pdst), pix_off(pdst), pdst->drawable.height);
++		return FALSE;
++	}
++	if (G.debug > 2)
++		ErrorF("msm-gl: prep op%d src %s%dx%d f%x off%x | msk %s%dx%d f%x off%x | dst %dx%d off%x pitch%d\n",
++		       op, src->pDrawable ? "" : "solidpict ", psrc ? psrc->drawable.width : 0,
++		       psrc ? psrc->drawable.height : 0, src->pDrawable ? src->format : 0,
++		       psrc ? pix_off(psrc) : 0, msk && !msk->pDrawable ? "solidpict " : "",
++		       pmsk ? pmsk->drawable.width : 0, pmsk ? pmsk->drawable.height : 0,
++		       msk && msk->pDrawable ? msk->format : 0, pmsk ? pix_off(pmsk) : 0,
++		       pdst->drawable.width, pdst->drawable.height, pix_off(pdst), exaGetPixmapPitch(pdst));
++	G.dst = pdst;
++	G.op = op;
++	G.src_t = G.msk_t = NULL;
++	G.solid_src = is_solid(src);
++	if (G.solid_src) {
++		read_solid(src, G.solid);
++		G.solid[0] *= G.solid[3]; G.solid[1] *= G.solid[3]; G.solid[2] *= G.solid[3];
++	} else if (!(G.src_t = get_tex(psrc, src->format))) {
++		DBG("prepare: src texture failed\n");
++		return FALSE;
++	}
++	if (msk) {
++		if (is_solid(msk)) {          /* solid mask == scale by its alpha */
++			float m[4];
++			read_solid(msk, m);
++			if (G.solid_src) {
++				for (int i = 0; i < 4; i++) G.solid[i] *= m[3];
++			} else {
++				G.solid_src = FALSE;
++				G.solid[0] = G.solid[1] = G.solid[2] = G.solid[3] = m[3];
++				G.msk_t = NULL;
++				/* src texture modulated by a constant: use primary colour */
++				G.op |= 0x100;
++			}
++		} else if (!(G.msk_t = get_tex(pmsk, msk->format))) {
++			DBG("prepare: mask texture failed\n");
++			return FALSE;
++		}
++	}
++	{
++		struct key k = { G.cur, 1 | ((op & 0xff) << 4) | (G.op & 0x100), G.src_t ? G.src_t->id : 0,
++				 G.msk_t ? G.msk_t->id : 0, { G.solid[0], G.solid[1], G.solid[2], G.solid[3] } };
++		if (G.key_valid && !memcmp(&k, &G.key, sizeof k))
++			return TRUE;          /* same state: keep batching */
++		flush_quads();
++		G.key = k;
++		G.key_valid = TRUE;
++	}
++	/* unit 0 */
++	gl.ActiveTexture(GL_TEXTURE0);
++	gl.ClientActiveTexture(GL_TEXTURE0);
++	if (G.src_t) {
++		gl.Enable(GL_TEXTURE_2D);
++		gl.BindTexture(GL_TEXTURE_2D, G.src_t->id);
++		env_src(G.op & 0x100);
++		gl.EnableClientState(GL_TEXTURE_COORD_ARRAY);
++		gl.TexCoordPointer(2, GL_FLOAT, 0, G.t0);
++		if (G.op & 0x100)
++			gl.Color4f(G.solid[0], G.solid[1], G.solid[2], G.solid[3]);
++	} else if (G.msk_t) {         /* solid src through a mask texture on unit 0 */
++		gl.Enable(GL_TEXTURE_2D);
++		gl.BindTexture(GL_TEXTURE_2D, G.msk_t->id);
++		gl.Color4f(G.solid[0], G.solid[1], G.solid[2], G.solid[3]);
++		env_mask(GL_PRIMARY_COLOR);
++		gl.EnableClientState(GL_TEXTURE_COORD_ARRAY);
++		gl.TexCoordPointer(2, GL_FLOAT, 0, G.t1);
++	} else {                      /* plain solid */
++		gl.Disable(GL_TEXTURE_2D);
++		gl.DisableClientState(GL_TEXTURE_COORD_ARRAY);
++		gl.Color4f(G.solid[0], G.solid[1], G.solid[2], G.solid[3]);
++	}
++	/* unit 1: mask after a textured source */
++	gl.ActiveTexture(GL_TEXTURE1);
++	gl.ClientActiveTexture(GL_TEXTURE1);
++	if (G.src_t && G.msk_t) {
++		gl.Enable(GL_TEXTURE_2D);
++		gl.BindTexture(GL_TEXTURE_2D, G.msk_t->id);
++		env_mask(GL_PREVIOUS);
++		gl.EnableClientState(GL_TEXTURE_COORD_ARRAY);
++		gl.TexCoordPointer(2, GL_FLOAT, 0, G.t1);
++	} else {
++		gl.Disable(GL_TEXTURE_2D);
++		gl.DisableClientState(GL_TEXTURE_COORD_ARRAY);
++	}
++	gl.ActiveTexture(GL_TEXTURE0);
++	gl.ClientActiveTexture(GL_TEXTURE0);
++
++	if ((op & 0xff) == PictOpOver) {
++		gl.Enable(GL_BLEND);
++		gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++	} else if ((op & 0xff) == PictOpAdd) {
++		gl.Enable(GL_BLEND);
++		gl.BlendFunc(GL_ONE, GL_ONE);
++	} else if ((op & 0xff) == PictOpOutReverse) {
++		gl.Enable(GL_BLEND);
++		gl.BlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
++	} else
++		gl.Disable(GL_BLEND);
++	gl.VertexPointer(2, GL_FLOAT, 0, G.v);
++	return TRUE;
++}
++
++static void put_quad(float *a, float x0, float y0, float x1, float y1)
++{
++	a[0] = x0; a[1] = y0; a[2] = x1; a[3] = y0; a[4] = x0; a[5] = y1;
++	a[6] = x1; a[7] = y0; a[8] = x1; a[9] = y1; a[10] = x0; a[11] = y1;
++}
++
++static void flush_quads(void)
++{
++	if (!G.nq)
++		return;
++	for (int i = 0; i < G.nq * 12; i += 2) {
++		int x = (int)G.v[i], y = (int)G.v[i + 1];
++		if (x < G.bx0) G.bx0 = x;
++		if (x > G.bx1) G.bx1 = x;
++		if (y < G.by0) G.by0 = y;
++		if (y > G.by1) G.by1 = y;
++	}
++	if (G.scissor) {
++		/* opt-in: keep binned work to the rows touched (no measurable gain so far) */
++		gl.Enable(GL_SCISSOR_TEST);
++		gl.Scissor(G.bx0, WIN_ROWS - G.by1, G.bx1 - G.bx0, G.by1 - G.by0);
++	}
++	gl.DrawArrays(GL_TRIANGLES, 0, G.nq * 6);
++	G.n_quads += G.nq;
++	G.nq = 0;
++	G.pending = TRUE;
++}
++
++void msm_gl_composite(PixmapPtr dst, int sx, int sy, int mx, int my, int dx, int dy, int w, int h)
++{
++	if (G.debug > 2)
++		ErrorF("msm-gl:   rect s%d,%d m%d,%d d%d,%d %dx%d\n", sx, sy, mx, my, dx, dy, w, h);
++	int q = G.nq;
++	put_quad(&G.v[q * 12], dx, dy + G.ybase, dx + w, dy + h + G.ybase);
++	if (G.src_t)
++		put_quad(&G.t0[q * 12], (float)sx / G.src_t->tw, (float)sy / G.src_t->th,
++			 (float)(sx + w) / G.src_t->tw, (float)(sy + h) / G.src_t->th);
++	if (G.msk_t)
++		put_quad(&G.t1[q * 12], (float)mx / G.msk_t->tw, (float)my / G.msk_t->th,
++			 (float)(mx + w) / G.msk_t->tw, (float)(my + h) / G.msk_t->th);
++	if (++G.nq == MAX_QUADS)
++		flush_quads();
++	G.n_comp++;
++}
++
++void msm_gl_done_composite(PixmapPtr dst)
++{
++	invalidate_pixmap(dst);   /* batch stays open; flushed on state change or sync */
++}
++
++/* ---------------- EXA: Solid ---------------- */
++static float sc[4];
++
++Bool msm_gl_prepare_solid(PixmapPtr dst, int alu, Pixel planemask, Pixel fg)
++{
++	if (!G.on || G.no_solid || alu != GXcopy || dst->drawable.bitsPerPixel != 16 ||
++	    (planemask & 0xffff) != 0xffff || !get_surf(dst))
++		return FALSE;
++	sc[0] = ((fg >> 11) & 31) / 31.f;
++	sc[1] = ((fg >> 5) & 63) / 63.f;
++	sc[2] = (fg & 31) / 31.f;
++	sc[3] = 1;
++	G.dst = dst;
++	{
++		struct key k = { G.cur, 2, 0, 0, { sc[0], sc[1], sc[2], sc[3] } };
++		if (G.key_valid && !memcmp(&k, &G.key, sizeof k))
++			return TRUE;
++		flush_quads();
++		G.key = k;
++		G.key_valid = TRUE;
++	}
++	gl.ActiveTexture(GL_TEXTURE1);
++	gl.Disable(GL_TEXTURE_2D);
++	gl.ActiveTexture(GL_TEXTURE0);
++	gl.ClientActiveTexture(GL_TEXTURE0);
++	gl.Disable(GL_TEXTURE_2D);
++	gl.DisableClientState(GL_TEXTURE_COORD_ARRAY);
++	gl.Disable(GL_BLEND);
++	gl.Color4f(sc[0], sc[1], sc[2], sc[3]);
++	gl.VertexPointer(2, GL_FLOAT, 0, G.v);
++	return TRUE;
++}
++
++void msm_gl_solid(PixmapPtr dst, int x1, int y1, int x2, int y2)
++{
++	put_quad(&G.v[G.nq * 12], x1, y1 + G.ybase, x2, y2 + G.ybase);
++	if (++G.nq == MAX_QUADS)
++		flush_quads();
++	G.n_solid++;
++}
++
++void msm_gl_done_solid(PixmapPtr dst)
++{
++	invalidate_pixmap(dst);
++}
++
++/* ---------------- EXA: access / sync ---------------- */
++void msm_gl_prepare_access(PixmapPtr p)
++{
++	if (!G.on)
++		return;
++	G.n_access++;
++	if (G.debug > 1 && G.n_access % 97 == 0) {
++		uint8_t *ptr = p->devPrivate.ptr;
++		ErrorF("msm-gl: access %dx%d bpp%d ptr %s off 0x%lx pitch %d\n", p->drawable.width,
++		       p->drawable.height, p->drawable.bitsPerPixel,
++		       ptr >= G.base && ptr < G.base + WIN_AREA ? "OFFSCREEN" : "sysmem",
++		       (unsigned long)(ptr - G.base), (int)p->devKind);
++	}
++	gpu_sync();
++	invalidate_pixmap(p);         /* CPU may write it */
++}
++
++void msm_gl_wait(void)
++{
++	if (G.on)
++		gpu_sync();
++}
++
++void msm_gl_upload_hook(PixmapPtr p)
++{
++	if (G.on)
++		invalidate_pixmap(p);
++}
++
++Bool msm_gl_active(void) { return G.on; }
++
++/* ---------------- presentation ---------------- */
++static void present(ScreenPtr pScreen)
++{
++	RegionPtr r = DamageRegion(G.damage);
++	int n = RegionNumRects(r);
++	if (!n)
++		return;
++	struct timeval t0, t1, t2;
++	if (G.debug) gettimeofday(&t0, NULL);
++	gpu_sync();
++	if (G.debug) gettimeofday(&t1, NULL);
++	BoxPtr b = RegionRects(r);
++	if (G.kpresent) {
++		/* adreno130.ko A130_POOL_PRESENT: the kernel reads the pool through
++		 * a cached mapping (after invalidating it) — far faster than our
++		 * uncached reads. Too many rects: send the extents instead. */
++		static struct { uint16_t x1, y1, x2, y2; } rr[256];
++		struct { uint32_t src_off, src_pitch, nrects, rects; } req;
++		int k = 0;
++		if (n > 256) {
++			BoxPtr e = RegionExtents(r);
++			rr[0].x1 = e->x1; rr[0].y1 = e->y1; rr[0].x2 = e->x2; rr[0].y2 = e->y2;
++			k = 1;
++		} else
++			for (int i = 0; i < n; i++, k++) {
++				rr[k].x1 = b[i].x1; rr[k].y1 = b[i].y1;
++				rr[k].x2 = b[i].x2; rr[k].y2 = b[i].y2;
++			}
++		req.src_off = 0;
++		req.src_pitch = G.fb_pitch;
++		req.nrects = k;
++		req.rects = (uint32_t)(uintptr_t)rr;
++		if (ioctl(G.pool_fd, A130_POOL_PRESENT, &req) == 0)
++			goto done;
++		xf86Msg(X_WARNING, "msm-gl: A130_POOL_PRESENT failed (%s), using CPU copy\n",
++			strerror(errno));
++		G.kpresent = FALSE;
++	}
++	for (int i = 0; i < n; i++, b++) {
++		int bytes = (b->x2 - b->x1) * 2;
++		for (int y = b->y1; y < b->y2; y++)
++			memcpy(G.fb + y * G.fb_pitch + b->x1 * 2,
++			       G.base + y * G.fb_pitch + b->x1 * 2, bytes);
++	}
++done:
++	DamageEmpty(G.damage);
++	G.n_present++;
++	if (G.debug) {
++		gettimeofday(&t2, NULL);
++		G.us_sync += (t1.tv_sec - t0.tv_sec) * 1000000 + t1.tv_usec - t0.tv_usec;
++		G.us_copy += (t2.tv_sec - t1.tv_sec) * 1000000 + t2.tv_usec - t1.tv_usec;
++	}
++}
++
++static void block_handler(int i, pointer data, pointer timeout, pointer readmask)
++{
++	ScreenPtr pScreen = screenInfo.screens[i];
++	pScreen->BlockHandler = G.BlockHandler;
++	(*pScreen->BlockHandler)(i, data, timeout, readmask);
++	G.BlockHandler = pScreen->BlockHandler;
++	pScreen->BlockHandler = block_handler;
++	present(pScreen);
++	if (G.debug && G.n_present && G.n_present % 200 == 0)
++		ErrorF("msm-gl: check=%lu prep=%lu comp=%lu quads=%lu solid=%lu tex_up=%lu fallback=%lu "
++		       "access=%lu present=%lu avg sync=%lluus copy=%lluus\n",
++		       G.n_check, G.n_prep, G.n_comp, G.n_quads, G.n_solid, G.n_tex_up, G.n_fallback,
++		       G.n_access, G.n_present, G.us_sync / G.n_present, G.us_copy / G.n_present);
++}
++
++static Bool create_screen_resources(ScreenPtr pScreen)
++{
++	pScreen->CreateScreenResources = G.CreateScreenResources;
++	Bool ok = (*pScreen->CreateScreenResources)(pScreen);
++	if (!ok)
++		return FALSE;
++	PixmapPtr pix = pScreen->GetScreenPixmap(pScreen);
++	G.damage = DamageCreate(NULL, NULL, DamageReportNone, TRUE, pScreen, NULL);
++	if (!G.damage)
++		return FALSE;
++	DamageRegister(&pix->drawable, G.damage);
++	G.BlockHandler = pScreen->BlockHandler;
++	pScreen->BlockHandler = block_handler;
++	return TRUE;
++}
++
++/* Called from ScreenInit before fbScreenInit. On success returns the CPU
++ * pointer X must use as screen + EXA memory (size WIN_AREA). */
++void *msm_gl_init(ScrnInfoPtr pScrn, MSMPtr pMsm)
++{
++	static const EGLint ca[] = { 0x3033 /* SURFACE_TYPE */, 0x4 /* WINDOW */,
++		0x3024, 5, 0x3023, 6, 0x3022, 5, 0x3038 };
++	EGLint n = 0;
++	const char *d = getenv("MSM_GL_DEBUG");
++	G.debug = d ? atoi(d) : 0;
++	G.no_comp = getenv("MSM_GL_NOCOMP") != NULL;
++	G.no_solid = getenv("MSM_GL_NOSOLID") != NULL;
++	G.scissor = getenv("MSM_GL_SCISSOR") != NULL;
++	G.kpresent = !getenv("MSM_GL_CPUCOPY");   /* falls back by itself if unsupported */
++	if ((size_t)pMsm->fixed_info.line_length * pMsm->mode_info.yres > WIN_AREA / 2 ||
++	    pScrn->bitsPerPixel != 16) {
++		xf86Msg(X_INFO, "msm-gl: screen too large or not 16bpp, GPU accel off\n");
++		return NULL;
++	}
++	if (!load_syms())
++		return NULL;
++	G.pool_fd = open("/dev/pmem_gpu1", O_RDWR);
++	if (G.pool_fd < 0) {
++		xf86Msg(X_INFO, "msm-gl: /dev/pmem_gpu1: %s, GPU accel off\n", strerror(errno));
++		return NULL;
++	}
++	G.base = mmap(NULL, WIN_AREA, PROT_READ | PROT_WRITE, MAP_SHARED, G.pool_fd, 0);
++	if (G.base == MAP_FAILED)
++		goto fail;
++	G.dpy = gl.GetDisplay(NULL);
++	if (!G.dpy || !gl.Initialize(G.dpy, NULL, NULL) ||
++	    !gl.ChooseConfig(G.dpy, ca, &G.cfg, 1, &n) || !n ||
++	    !(G.ctx = gl.CreateContext(G.dpy, G.cfg, NULL, NULL))) {
++		xf86Msg(X_WARNING, "msm-gl: EGL init failed (0x%x), GPU accel off\n",
++			G.dpy ? gl.GetError() : 0);
++		goto fail;
++	}
++	if (!make_big_surface()) {
++		xf86Msg(X_WARNING, "msm-gl: render surface failed (0x%x), GPU accel off\n", gl.GetError());
++		goto fail;
++	}
++	reset_bbox();
++	G.fb = pMsm->fbmem;
++	G.fb_pitch = pMsm->fixed_info.line_length;
++	memcpy(G.base, G.fb, (size_t)G.fb_pitch * pMsm->mode_info.yres);
++	G.on = TRUE;
++	xf86Msg(X_INFO, "msm-gl: Adreno 130 GLES1 acceleration on (screen+offscreen in EBI1 window area, %u KiB)\n",
++		WIN_AREA / 1024);
++	return G.base;
++fail:
++	if (G.base && G.base != MAP_FAILED)
++		munmap(G.base, WIN_AREA);
++	G.base = NULL;
++	close(G.pool_fd);
++	return NULL;
++}
++
++/* After fbScreenInit: hook damage-based presentation. */
++void msm_gl_screen_init(ScreenPtr pScreen)
++{
++	if (!G.on)
++		return;
++	G.CreateScreenResources = pScreen->CreateScreenResources;
++	pScreen->CreateScreenResources = create_screen_resources;
++}
++
++unsigned long msm_gl_mem_size(void) { return WIN_AREA; }
+diff -urN a/src/msm-gl.h b/src/msm-gl.h
+--- a/src/msm-gl.h	1969-12-31 19:00:00.000000000 -0500
++++ b/src/msm-gl.h	2026-11-11 19:18:25.683361115 -0500
+@@ -0,0 +1,24 @@
++/* msm-gl.h — Adreno 130 GLES1 acceleration for EXA (see msm-gl.c). */
++#ifndef MSM_GL_H
++#define MSM_GL_H
++
++void *msm_gl_init(ScrnInfoPtr pScrn, MSMPtr pMsm);
++void msm_gl_screen_init(ScreenPtr pScreen);
++unsigned long msm_gl_mem_size(void);
++Bool msm_gl_active(void);
++
++Bool msm_gl_check_composite(int op, PicturePtr src, PicturePtr msk, PicturePtr dst);
++Bool msm_gl_prepare_composite(int op, PicturePtr src, PicturePtr msk, PicturePtr dst,
++			      PixmapPtr psrc, PixmapPtr pmsk, PixmapPtr pdst);
++void msm_gl_composite(PixmapPtr dst, int sx, int sy, int mx, int my, int dx, int dy, int w, int h);
++void msm_gl_done_composite(PixmapPtr dst);
++
++Bool msm_gl_prepare_solid(PixmapPtr dst, int alu, Pixel planemask, Pixel fg);
++void msm_gl_solid(PixmapPtr dst, int x1, int y1, int x2, int y2);
++void msm_gl_done_solid(PixmapPtr dst);
++
++void msm_gl_prepare_access(PixmapPtr p);
++void msm_gl_upload_hook(PixmapPtr p);
++void msm_gl_wait(void);
++
++#endif
+diff -urN a/src/msm.h b/src/msm.h
+--- a/src/msm.h	2026-11-11 19:18:25.678485915 -0500
++++ b/src/msm.h	2026-11-11 19:18:25.679227420 -0500
+@@ -91,6 +91,9 @@
+    /* Pointer to the mapped framebuffer memory */
+    void *fbmem;
+ 
++   /* GPU-visible screen + offscreen memory when msm-gl is active (else NULL) */
++   void *glShadow;
++
+    /* Processor identifier */
+    MSMChipType chipID;
+ 

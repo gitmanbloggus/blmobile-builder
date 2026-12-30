@@ -59,3 +59,41 @@ Xorg :0 -config /etc/X11/xorg.conf
 probe.) If the screen misbehaves, compare against `Xfbdev` and check
 `dmesg` for MSMFB ioctl errors — the DDX headers are quic-era while
 the kernel is GALOULA 2.6.32 (see the recipe `files/PROVENANCE`).
+
+## Variant `htc-dream/mainline` (mainline 7.4 kernel)
+
+```sh
+buildctl build htc-dream/mainline kernel image   # NO_KERNEL_BUILD=1 to skip the kernel rebuild
+fastboot boot out/htc-dream-mainline/boot.img
+```
+
+Kernel: `toolchain/kernel-refs.yml#trout-7.4-mainline` (`kind: local`),
+built by `../htcdreamfulldriverdecomp/dream-mainline/build.sh`
+(override with `DREAM_MAINLINE=`). Rootfs: whatever is on SD p3 (no SD
+image is built). Ramdisk: `builder/initramfs/init.mainline`, which
+loads the kernel's modules, the USB gadget (`g_cdc`, fixed MACs
+02:d7:ea:00:00:02 phone / :01 host), credits the RNG seed on the card,
+puts the 7.4 modules on a tmpfs over `/lib/modules` and `switch_root`s.
+
+Debug, on the kernel command line (`abootimg -u boot.img -c "cmdline=..."`):
+
+- `rdbreak`: telnet (192.168.0.202, root, no password) and shells on
+  UART3, the panel and USB serial before the root is mounted;
+  `rdresume` boots on.
+- `rdshell`: stay in the ramdisk.
+- Any failure (no card, no init) also stays there with shells.
+
+After the switch: `/lib/modules/initramfs/init.log` and
+`/lib/modules/initramfs/reboot-bootloader` (back to fastboot, no keys).
+
+| Part | State (2026-11-14) |
+|------|--------------------|
+| BOOT to blmobile | ok |
+| USB net + SSH | ok (dropbear ready ~45 s after `fastboot boot`, needs the RNG seed) |
+| TOUCH | ok (probes, reports touches; axis direction unchecked) |
+| AUDIO, GPU, camera | not in the mainline kernel yet |
+
+RNG: nothing feeds the 7.4 crng early, so without
+`/var/lib/seedrng/seed.credit` on the card dropbear waits ~150 s for it.
+The ramdisk refreshes the seed every boot; on a new card run `seedrng`
+once in blmobile.

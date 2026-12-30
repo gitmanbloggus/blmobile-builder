@@ -1,7 +1,7 @@
 name: gtk3
 version: 3.22.30
 release: 1
-desc: GTK+ 3 (X11 backend, static; no wayland/cups/a11y-bridge) for twaero
+desc: GTK+ 3 (X11 backend, static; no wayland/cups/a11y-bridge)
 license: LGPL-2.1
 arch: [armv4t, armv5te, armv6]
 source: https://download.gnome.org/sources/gtk+/3.22/gtk+-3.22.30.tar.xz

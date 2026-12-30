@@ -1,0 +1,26 @@
+name: b43-firmware
+version: 5.100.138
+release: 2
+desc: b43 LP-PHY firmware for the BCM4325 (from Broadcom wl)
+license: Broadcom firmware (redistributable, unmodified)
+arch: [armv4t, armv5te, armv6]
+source: https://sources.openwrt.org/broadcom-wl-5.100.138.tar.bz2
+sha256: f1e7067aac5b62b67b8b6e4c517990277804339ac16065eb13c731ff909ae46f
+depends: []
+makedepends: [b43-fwcutter]
+build: |
+  command -v b43-fwcutter >/dev/null || {
+    echo "b43-firmware: host b43-fwcutter missing (build packages/b43-fwcutter)" >&2
+    exit 1
+  }
+  mkdir -p firmware
+  b43-fwcutter -w firmware linux/wl_apsta.o
+package: |
+  # The Backflip's BCM4325 uses the LP-PHY; keep only that set (~50 KiB).
+  for f in ucode15.fw ucode16_lp.fw pcm5.fw \
+      lp0initvals13.fw lp0initvals14.fw lp0initvals15.fw lp0initvals16.fw \
+      lp0bsinitvals13.fw lp0bsinitvals14.fw lp0bsinitvals15.fw lp0bsinitvals16.fw; do
+    [ -f "firmware/b43/$f" ] || { echo "b43-firmware: missing $f" >&2; exit 1; }
+    install -Dm644 "firmware/b43/$f" "$PKGDIR/lib/firmware/b43/$f"
+  done
+size_budget_kb: 128

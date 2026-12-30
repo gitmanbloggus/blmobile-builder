@@ -12,6 +12,9 @@ board/
     Kconfig       # tunables (optional, sourced via builder/Kconfig.board)
     README.md     # bring-up status
     blobs/        # board-specific extract-only firmware (optional)
+    overlay/
+      rootfs/     # board rootfs overlay (optional, copied last into rootfs)
+      initramfs/  # board initramfs overlay (optional; may replace /init)
 ```
 
 ## `device.yml` spec (v1)
@@ -84,3 +87,24 @@ no `boot.img` is built (`CONFIG_BL_BOOT_IMG` stays unset):
 - `base`/`pagesize`/`partitions` stay truthful but unused by tooling.
 - `qemu-arm` doubles as the port template: copy the directory, edit
   `device.yml`, add defconfig(s) + a kernel ref.
+
+## uboot contract (Motorola Backflip)
+
+`method: uboot` boards boot an Android v0 `boot.img` packed from the
+board's kernel + initramfs (`buildctl build <board> image`):
+
+- U-Boot `bootsel` scans only the p1 FAT32 `/` and `/boot` for `*.img`
+  files with an `ANDROID!` header (skipping the header name `u-boot`) and
+  boots the first match via `fatload mmc 0:1 ${loadaddr} <path> &&
+  bootm ${loadaddr}`. `mk-sd.sh` and `buildctl install-boot` copy
+  `out/<board>/boot.img` to the p1 root.
+- Header layout follows the Backflip contract
+  (`backflip/mainline/mkbootimg.py`): `ANDROID!`, pagesize 2048, base
+  `0x10000000`, kernel `0x10008000`, ramdisk `0x11000000`, second
+  `0x10f00000`, tags `0x10000100`, header name `motus-mainline`; SHA1 over
+  kernel/ramdisk/second with `<I` lengths; cmdline 512 bytes zero-padded;
+  sections page-padded. All addresses/page size/name come from
+  `device.yml` `boot:`.
+- `mkimage.sh` verifies magic, header fields, payload offsets, SHA1 and
+  cmdline before reporting `VERIFY OK`. No host `mkbootimg`/`abootimg` is
+  required (packed in pure Python).

@@ -1,0 +1,107 @@
+Port to the xserver >= 1.13 driver ABI (ScrnInfoPtr/ScreenPtr callbacks, new BlockHandler) for Debian trixie's xorg-server 21.1; the old ABI path is kept for blmobile's 1.12.
+
+--- a/src/msm-driver.c
++++ b/src/msm-driver.c
+@@ -830,8 +830,16 @@
+    return TRUE;
+ }
+ 
++#if GET_ABI_MAJOR(ABI_VIDEODRV_VERSION) >= 13
++#define MSM_NEW_ABI 1
++#endif
++
+ static Bool
++#ifdef MSM_NEW_ABI
++MSMCloseScreen(ScreenPtr pScreen)
++#else
+ MSMCloseScreen(int scrnIndex, ScreenPtr pScreen)
++#endif
+ {
+    ScrnInfoPtr pScrn = xf86Screens[pScreen->myNum];
+ 
+@@ -855,12 +863,23 @@
+ 
+    pScreen->CloseScreen = pMsm->CloseScreen;
+ 
++#ifdef MSM_NEW_ABI
++   return (*pScreen->CloseScreen) (pScreen);
++#else
+    return (*pScreen->CloseScreen) (scrnIndex, pScreen);
++#endif
+ }
+ 
+ static Bool
++#ifdef MSM_NEW_ABI
++MSMScreenInit(ScreenPtr pScreen, int argc, char **argv)
++#else
+ MSMScreenInit(int scrnIndex, ScreenPtr pScreen, int argc, char **argv)
++#endif
+ {
++#ifdef MSM_NEW_ABI
++   int scrnIndex = pScreen->myNum;
++#endif
+    ScrnInfoPtr pScrn = xf86Screens[pScreen->myNum];
+ 
+    MSMPtr pMsm = MSMPTR(pScrn);
+@@ -1059,7 +1078,11 @@
+ }
+ 
+ static Bool
++#ifdef MSM_NEW_ABI
++MSMSwitchMode(ScrnInfoPtr pScrn, DisplayModePtr mode)
++#else
+ MSMSwitchMode(int scrnIndex, DisplayModePtr mode, int flags)
++#endif
+ {
+    /* FIXME:  We should only have the one mode, so we shouldn't ever call
+     * this function - regardless, it needs to be stubbed - so what
+@@ -1069,7 +1092,11 @@
+ }
+ 
+ static Bool
++#ifdef MSM_NEW_ABI
++MSMEnterVT(ScrnInfoPtr pScrn)
++#else
+ MSMEnterVT(int ScrnIndex, int flags)
++#endif
+ {
+    /* Nothing to do here yet - there might be some triggers that we need
+     * to throw at the framebuffer */
+@@ -1078,7 +1105,11 @@
+ }
+ 
+ static void
++#ifdef MSM_NEW_ABI
++MSMLeaveVT(ScrnInfoPtr pScrn)
++#else
+ MSMLeaveVT(int ScrnIndex, int flags)
++#endif
+ {
+    /* Restore any framebufferish things here */
+ }
+--- a/src/msm-gl.c
++++ b/src/msm-gl.c
+@@ -951,11 +951,23 @@
+ 	}
+ }
+ 
++#if GET_ABI_MAJOR(ABI_VIDEODRV_VERSION) >= 23
++static void block_handler(ScreenPtr pScreen, void *timeout)
++{
++	pScreen->BlockHandler = G.BlockHandler;
++	(*pScreen->BlockHandler)(pScreen, timeout);
++#elif GET_ABI_MAJOR(ABI_VIDEODRV_VERSION) >= 13
++static void block_handler(ScreenPtr pScreen, pointer timeout, pointer readmask)
++{
++	pScreen->BlockHandler = G.BlockHandler;
++	(*pScreen->BlockHandler)(pScreen, timeout, readmask);
++#else
+ static void block_handler(int i, pointer data, pointer timeout, pointer readmask)
+ {
+ 	ScreenPtr pScreen = screenInfo.screens[i];
+ 	pScreen->BlockHandler = G.BlockHandler;
+ 	(*pScreen->BlockHandler)(i, data, timeout, readmask);
++#endif
+ 	G.BlockHandler = pScreen->BlockHandler;
+ 	pScreen->BlockHandler = block_handler;
+ 	present(pScreen);

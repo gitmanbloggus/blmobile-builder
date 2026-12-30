@@ -1,0 +1,21 @@
+Without DRI2 there is no kgsl DRM fd (MSM7201A has no kgsl), so EXA's
+driver pixmap allocator returns no buffer object and EXA falls back to
+system-memory pixmaps.
+
+--- a/src/msm-exa.c	2026-11-11 15:01:11.060003884 -0500
++++ b/src/msm-exa.c	2026-11-11 15:01:11.069348316 -0500
+@@ -686,8 +686,14 @@
+     if (!size)
+ 	return priv;
+ 
++#if USEDRI2
+     priv->bo = msm_drm_bo_create_memtype(pMsm->drmFD, size,
+ 					 pMsm->pixmapMemtype);
++#else
++    /* No kgsl DRM on MSM7201A: no driver-allocated pixmaps (0006). */
++    (void)pMsm;
++    priv->bo = NULL;
++#endif
+ 
+     if (priv->bo)
+ 	return priv;

@@ -1,0 +1,217 @@
+{
+  "schema": 1,
+  "id": "cm7-cyanbread",
+  "name": "CM7 Cyanbread",
+  "version": "1.0",
+  "author": "CyanogenMod 7 / ThymeWM import",
+  "palette": {
+    "background": "#081a1d",
+    "background_end": "#001013",
+    "surface": "#000000",
+    "surface_alt": "#0c0c0c",
+    "accent": "#45cbd5",
+    "on_background": "#ffffff",
+    "on_surface": "#e9e9e9",
+    "on_accent": "#06202b",
+    "muted": "#9aa4ac"
+  },
+  "wallpaper": {
+    "type": "image",
+    "image": "assets/wallpaper.rgb565",
+    "width": 320,
+    "height": 480
+  },
+  "status_bar": {
+    "visible": true,
+    "height": 24,
+    "font_size": 12,
+    "show_clock": true,
+    "clock_format": "%I:%M",
+    "clock_align": "right",
+    "show_title": false,
+    "show_battery": true,
+    "background": "#0b0b0b",
+    "text": "#e9e9e9"
+  },
+  "dock": {
+    "visible": true,
+    "height": 56,
+    "margin": 0,
+    "floating": false,
+    "radius": 0,
+    "capacity": 5,
+    "gap": 0,
+    "pad_x": 0,
+    "home_button": false,
+    "tasks_button": false,
+    "center_action": "apps",
+    "icon_size": 48,
+    "center_lift": 11,
+    "app_slots": 4,
+    "show_labels": false,
+    "font_size": 12,
+    "background": "#0b0b0b",
+    "accent": "#45cbd5",
+    "text": "#ffffff"
+  },
+  "nav_bar": {
+    "visible": true,
+    "height": 34,
+    "background": "#0b0b0b",
+    "back_image": "nav_back",
+    "home_image": "nav_home",
+    "recent_image": "nav_recent"
+  },
+  "launcher": {
+    "tile_style": "icons",
+    "columns": 4,
+    "padding": 0,
+    "gap": 0,
+    "tile_radius": 0,
+    "tile_opacity": 0,
+    "tile_shadow": false,
+    "glyph_font_size": 28,
+    "label_font_size": 12,
+    "icon_size": 48,
+    "cell_height": 76,
+    "tile": "#000000",
+    "tile_pressed": "#595959",
+    "label": "#ffffff"
+  },
+  "editor": {
+    "style": "carousel",
+    "pullback": true,
+    "orbit": true,
+    "blur_background": true,
+    "panel_pop": true,
+    "wrap": true,
+    "background_dim": 30
+  },
+  "motion": {
+    "enabled": true,
+    "duration_ms": 120
+  },
+  "images": {
+    "menu_bg": {
+      "image": "assets/menu_bg.argb",
+      "width": 27,
+      "height": 13,
+      "format": "argb8888",
+      "nine": [
+        12,
+        11,
+        13,
+        0
+      ]
+    },
+    "panel_bg": {
+      "image": "assets/panel_bg.argb",
+      "width": 50,
+      "height": 50,
+      "format": "argb8888",
+      "nine": [
+        14,
+        10,
+        14,
+        16
+      ]
+    },
+    "btn_normal": {
+      "image": "assets/btn_normal.argb",
+      "width": 24,
+      "height": 48,
+      "format": "argb8888",
+      "nine": [
+        5,
+        4,
+        5,
+        8
+      ]
+    },
+    "btn_primary": {
+      "image": "assets/btn_primary.argb",
+      "width": 24,
+      "height": 48,
+      "format": "argb8888",
+      "nine": [
+        5,
+        7,
+        6,
+        11
+      ]
+    },
+    "toast_bg": {
+      "image": "assets/toast_bg.argb",
+      "width": 66,
+      "height": 58,
+      "format": "argb8888",
+      "nine": [
+        32,
+        27,
+        32,
+        29
+      ]
+    },
+    "search_bg": {
+      "image": "assets/search_bg.argb",
+      "width": 34,
+      "height": 25,
+      "format": "argb8888",
+      "nine": [
+        12,
+        9,
+        12,
+        13
+      ]
+    },
+    "nav_back": {
+      "image": "assets/nav_back.argb",
+      "width": 32,
+      "height": 32
+    },
+    "nav_home": {
+      "image": "assets/nav_home.argb",
+      "width": 32,
+      "height": 32
+    },
+    "nav_recent": {
+      "image": "assets/nav_recent.argb",
+      "width": 32,
+      "height": 32
+    }
+  },
+  "icons": {
+    "about": {
+      "image": "assets/icons/about.argb",
+      "width": 48,
+      "height": 48
+    },
+    "themes": {
+      "image": "assets/icons/themes.argb",
+      "width": 48,
+      "height": 48
+    },
+    "settings": {
+      "image": "assets/icons/settings.argb",
+      "width": 48,
+      "height": 48
+    }
+  },
+  "ui": {
+    "surface": "#000000",
+    "outline": "#595959",
+    "text": "#e9e9e9",
+    "muted": "#9aa4ac",
+    "button_text": "#1c1c1c",
+    "button_primary_text": "#ffffff",
+    "card_radius": 6,
+    "button_radius": 5,
+    "panel_radius": 0,
+    "card_bg": "panel_bg",
+    "panel_bg": "menu_bg",
+    "button_bg": "btn_normal",
+    "button_primary": "btn_primary",
+    "search_bg": "search_bg",
+    "hud_bg": "toast_bg"
+  }
+}

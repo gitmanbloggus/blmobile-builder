@@ -1,0 +1,69 @@
+--- a/src/linux/btop_collect.cpp	2026-11-12 22:11:04.046312662 -0500
++++ b/src/linux/btop_collect.cpp	2026-11-12 22:12:46.451859839 -0500
+@@ -20,6 +20,7 @@
+ #include <unordered_map>
+ #include <unordered_set>
+ #include <fstream>
++#include <sstream>
+ #include <ranges>
+ #include <cmath>
+ #include <unistd.h>
+@@ -2130,6 +2131,13 @@
+ 					else
+ 						throw std::runtime_error("Failed to read /etc/fstab");
+ 					diskread.close();
++					//? Kernel-mounted root (blmobile's fstab has no "/" line) and no
++					//? pseudo filesystems: those make the box all 0-byte entries.
++					static const vector<string> pseudo_mp = {"/proc", "/sys", "/dev", "/dev/pts", "/dev/shm", "/run", "/tmp"};
++					std::erase_if(fstab, [](const string& m) { return v_contains(pseudo_mp, m); });
++					#ifndef SNAPPED
++						if (not v_contains(fstab, string("/"))) fstab.insert(fstab.begin(), "/");
++					#endif
+ 				}
+ 
+ 				//? Get mounts from /proc/self/mountinfo
+@@ -2142,8 +2150,17 @@
+ 						// See proc_pid_mountinfo(5) for the file format
+ 						// We specifically want the major/minor device numbers
+ 						std::error_code ec;
+-						diskread >> _ >> _ >> major_minor >> _ >> mountpoint >> _ >> _ >> _ >> fstype >> dev >> _;
+-						diskread.ignore(SSmax, '\n');
++						//? Optional fields (zero or more, e.g. "shared:1") end at a lone "-";
++						//? older kernels (2.6.32) write none, so don't assume exactly one.
++						string mline;
++						if (not getline(diskread, mline)) break;
++						{
++							std::istringstream ml(mline);
++							ml >> _ >> _ >> major_minor >> _ >> mountpoint >> _;
++							while (ml >> _ and _ != "-") {}
++							ml >> fstype >> dev;
++						}
++						if (mountpoint.empty() or fstype.empty()) continue;
+ 
+ 						// A mountpoint can ascii escape codes, which will not work with `statvfs`.
+ 						mountpoint = convert_ascii_escapes(mountpoint);
+@@ -2953,9 +2970,21 @@
+ 				//? Get program name, command and username
+ 				if (no_cache) {
+ 					pread.open(d.path() / "comm");
+-					if (not pread.good()) continue;
+-					getline(pread, new_proc.name);
+-					pread.close();
++					if (pread.good()) {
++						getline(pread, new_proc.name);
++						pread.close();
++					} else {
++						//? No /proc/[pid]/comm before Linux 2.6.33: take the name from stat, "pid (name) ..."
++						pread.clear();
++						pread.open(d.path() / "stat");
++						if (not pread.good()) continue;
++						string statline;
++						getline(pread, statline);
++						pread.close();
++						const auto lp = statline.find('('), rp = statline.rfind(')');
++						if (lp == string::npos or rp == string::npos or rp < lp) continue;
++						new_proc.name = statline.substr(lp + 1, rp - lp - 1);
++					}
+ 					//? Check for whitespace characters in name and set offset to get correct fields from stat file
+ 					new_proc.name_offset = rng::count(new_proc.name, ' ');
+ 

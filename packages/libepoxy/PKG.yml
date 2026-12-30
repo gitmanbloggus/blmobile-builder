@@ -14,7 +14,7 @@ build: |
   # no way to drop GdkGLContext, and that code references epoxy's glX*
   # entry points, so a no-GLX epoxy breaks the gtk3 link. epoxy resolves
   # GL lazily via dlopen(), so nothing GL is needed at build time or on
-  # device unless an app actually creates a GL context -- twaero does not.
+  # device unless an app actually creates a GL context -- none shipped do.
   ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static \
     --enable-glx=yes --enable-egl=no CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
   make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)

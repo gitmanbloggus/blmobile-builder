@@ -1,0 +1,18 @@
+# Board-specific tunables for motorola-motus (Motorola Backflip, MB300).
+# Hardware truth stays in device.yml.
+# Kernel is the shared mainline 7.4 port (backflip/mainline, qcom-msm7201a-motorola-motus
+# DTB) built by toolchain/build-kernel.sh from ../htcdreamfulldriverdecomp/backflip/mainline.
+
+config BL_BOARD_MOTUS_ROOT
+	string "Backflip SD root device"
+	default "/dev/mmcblk0p3"
+	help
+	  SD layout: p1 FAT32 (boot.img), p2 ext3 spare, p3 ext3 rootfs.
+	  Baked into the initramfs cmdline default (device.yml has the full string).
+
+config BL_BOARD_MOTUS_USB_NET
+	bool "USB gadget Ethernet (g_ether, usb0 192.168.0.202)"
+	default y
+	help
+	  USB gadget networking for SSH access (same 192.168.0.202 convention
+	  as Dream), g_ether module or built-in.

@@ -1,0 +1,53 @@
+#!/bin/sh
+# bl-splash: tiny control wrapper for BusyBox fbsplash.
+#   bl-splash start       draw the splash and the empty progress bar
+#   bl-splash progress N  update the bar (0..100)
+#   bl-splash stop        finish and remove the splash
+FIFO=/run/bl-splash.fifo
+PIDFILE=/run/bl-splash.pid
+IMG=/usr/share/bl-splash/splash.ppm.gz
+CFG=/etc/bl-splash/fbsplash.cfg
+
+alive() {
+	[ -p "$FIFO" ] && [ -f "$PIDFILE" ] &&
+		kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null
+}
+
+start() {
+	[ -c /dev/fb0 ] || exit 0
+	command -v fbsplash >/dev/null 2>&1 || exit 0
+	alive && exit 0
+	mkdir -p /run
+	rm -f "$FIFO" "$PIDFILE"
+	mkfifo "$FIFO" 2>/dev/null || exit 0
+	setsid fbsplash -c -s "$IMG" -i "$CFG" -f "$FIFO" >/dev/null 2>&1 &
+	echo $! > "$PIDFILE"
+	# O_RDWR never blocks on a FIFO: this unblocks fbsplash's reader and
+	# draws the empty bar. fbsplash then keeps its own writer open.
+	exec 9<>"$FIFO"
+	echo 0 >&9
+}
+
+progress() {
+	n="${1:-0}"
+	case "$n" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$n" -le 100 ] || n=100
+	[ -p "$FIFO" ] || exit 0
+	# O_RDWR: never hang if fbsplash died before opening the FIFO.
+	( exec 8<>"$FIFO" && echo "$n" >&8 ) 2>/dev/null || true
+}
+
+stop() {
+	if [ -p "$FIFO" ]; then
+		( exec 8<>"$FIFO" && printf '100\nexit\n' >&8 ) 2>/dev/null || true
+	fi
+	[ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null
+	rm -f "$FIFO" "$PIDFILE"
+}
+
+case "${1:-}" in
+start) start ;;
+progress) progress "${2:-0}" ;;
+stop) stop ;;
+*) echo "usage: bl-splash start|progress N|stop" >&2; exit 2 ;;
+esac

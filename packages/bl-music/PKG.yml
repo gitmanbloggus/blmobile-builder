@@ -1,0 +1,26 @@
+name: bl-music
+version: 0.1.0
+release: 1
+desc: Touch-friendly X11 music player (Xlib/Xft; MP3 via HTC Dream ADSP dream-mp3)
+license: MIT
+arch: [armv4t, armv5te, armv6]
+source: local
+sha256: skip
+depends: [libx11, libxft, fontconfig, freetype, font-dejavu-mono]
+makedepends: []
+# Static Xlib/Xft app for Xorg (no native fbdev UI). Audio backend spawns
+# /usr/bin/dream-mp3 from dream-audio on HTC Dream; on boards without the
+# ADSP device the UI still runs and reports that audio is unavailable.
+# Playlist scans ~/Music, common sdcard Music dirs, or argv paths.
+# Keys: space play/pause, arrows select/change track, s stop, +/- volume.
+build: |
+  "$CC" $CFLAGS $CPPFLAGS -std=gnu99 \
+    $(pkg-config --cflags xft fontconfig freetype2 x11) \
+    -o bl-music bl-music.c \
+    $LDFLAGS -static $(pkg-config --static --libs xft fontconfig freetype2 x11) -lm
+  ls -l bl-music
+package: |
+  install -Dm755 bl-music "$PKGDIR/usr/bin/bl-music"
+  "$STRIP" "$PKGDIR/usr/bin/bl-music"
+  install -Dm644 "$PKGFILES/bl-music.desktop" "$PKGDIR/usr/share/applications/bl-music.desktop"
+size_budget_kb: 4096

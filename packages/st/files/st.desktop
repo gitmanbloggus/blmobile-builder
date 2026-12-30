@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Exec=st-utf8
+Icon=utilities-terminal
+StartupWMClass=st-256color

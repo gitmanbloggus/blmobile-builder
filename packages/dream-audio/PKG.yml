@@ -1,0 +1,22 @@
+name: dream-audio
+version: 0.1.0
+release: 2
+desc: HTC Dream (trout) ADSP audio - routing, acoustic tables, DSP MP3 and PCM test tools + boot hook
+license: MIT
+# musl userland is the armv5te repo; code is built -march=armv6 (Dream only)
+arch: [armv5te, armv6]
+source: local
+sha256: skip
+depends: [musl]
+makedepends: []
+build: |
+  # Sources are synced from htcdreamfulldriverdecomp/dsp (sync-blmobile.sh).
+  # Kernel side: drv/adsp/trout-legacy-routing (AMSS 6225 has no AUDPP
+  # ROUTING_MODE). The proprietary libhtc_acoustic.so and AudioPara4.csv /
+  # AudioFilter.csv / AudioPreProcess.csv are NOT part of this package:
+  # copy them from the phone's own /system to /system/lib and /system/etc.
+  # Without them the boot hook skips the acoustic upload and only routes.
+  make CC="$CC" CFLAGS="${CFLAGS:--Os}" HGL=. all
+package: |
+  make install DESTDIR="$PKGDIR" HGL=.
+size_budget_kb: 1536

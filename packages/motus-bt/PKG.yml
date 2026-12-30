@@ -1,0 +1,16 @@
+name: motus-bt
+version: 0.1.0
+release: 1
+desc: Power and inspect the Backflip Bluetooth adapter
+license: MIT
+arch: [armv6]
+source: local
+sha256: skip
+depends: []
+makedepends: []
+build: |
+  "$CC" $CFLAGS $LDFLAGS -std=c99 -Wall -Wextra -Os -static -s \
+    -o motus-bt motus-bt.c
+package: |
+  install -Dm755 motus-bt "$PKGDIR/usr/bin/motus-bt"
+size_budget_kb: 32

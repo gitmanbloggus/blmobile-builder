@@ -157,8 +157,27 @@ done
 # Blobs + drv modules are gated by device.yml devices:/boards: lists (see bin/SPEC.md, drv/SPEC.md).
 echo "-- blobs/drivers resolved per device.yml + .config (modules need built kernel)"
 
+# Buildroot-style overlays: board/<board>/overlay/rootfs/ first, then
+# extra CONFIG_BL_ROOTFS_OVERLAY directories (space-separated). Relative
+# paths come from the repo root; later overlays override earlier ones.
+board_ov="$root/board/$board/overlay/rootfs"
+if [ -d "$board_ov" ]; then
+	echo "-- overlay $board_ov"
+	cp -a "$board_ov/." "$rfs/"
+fi
+extra_ov="$(sed -n 's/^CONFIG_BL_ROOTFS_OVERLAY="\(.*\)"/\1/p' "$config" | head -n1)"
+for ov in $extra_ov; do
+	case "$ov" in /*) ;; *) ov="$root/$ov" ;; esac
+	[ -d "$ov" ] || { echo "mkrootfs.sh: overlay not a directory: $ov" >&2; exit 1; }
+	echo "-- overlay $ov"
+	cp -a "$ov/." "$rfs/"
+done
+
 # Pack + size check against the board cap.
-tar -czf "$out/rootfs.tar.gz" -C "$out" rootfs
+# Root-owned archive: the tree is staged as the build user, but on the device
+# everything must belong to root (dropbear rejects an authorized_keys that is
+# owned by anyone else, and uid 1000 does not exist there).
+tar -czf "$out/rootfs.tar.gz" --owner=0 --group=0 --numeric-owner -C "$out" rootfs
 size_kb="$(du -sk "$out/rootfs" | awk '{print $1}')"
 cap_kb="$(( ${rootfs_mb:-32} * 1024 ))"
 echo "-- rootfs : $size_kb KiB / ${rootfs_mb:-32} MiB cap"

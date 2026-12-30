@@ -1,0 +1,20 @@
+name: bcm4325-bt-firmware
+version: 004.002.004.0218.0225
+release: 3
+desc: Broadcom BCM4325 Bluetooth patchram (HCD) for the Backflip
+license: Broadcom firmware (extracted from Motorola GB vendor tree)
+arch: [armv4t, armv5te, armv6]
+source: https://raw.githubusercontent.com/TheMuppets/proprietary_vendor_motorola/c71778ab9b5f408bbf9ed77b32edeaa2170c7475/motus/proprietary/BCM4325D1_004.002.004.0218.0225.hcd
+sha256: 180762506917406ce7ff3c57492c24f5d16dffb068b4075206bd200ccb73355e
+depends: []
+makedepends: []
+build: |
+  test -s "$SRC/upstream"
+package: |
+  install -Dm644 "$SRC/upstream" "$PKGDIR/lib/firmware/brcm/BCM4325D1_004.002.004.0218.0225.hcd"
+  # hci_bcm (btbcm UART subver 004.002.004 -> BCM4325) asks for brcm/BCM4325.hcd
+  install -Dm644 "$SRC/upstream" "$PKGDIR/lib/firmware/brcm/BCM4325.hcd"
+  install -Dm644 "$SRC/upstream" "$PKGDIR/lib/firmware/brcm/BCM4325D1.hcd"
+  install -Dm644 "$SRC/upstream" "$PKGDIR/lib/firmware/brcm/BCM.hcd"
+  install -Dm644 "$SRC/upstream" "$PKGDIR/etc/firmware/BCM4325D1_004.002.004.0218.0225.hcd"
+size_budget_kb: 64

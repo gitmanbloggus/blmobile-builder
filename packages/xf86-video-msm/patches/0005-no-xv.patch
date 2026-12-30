@@ -1,0 +1,26 @@
+Drop the Xv adaptor: blmobile's xserver 1.12.4 is built --disable-xv, so
+xf86xv.h is absent. Video overlay is not needed for 2D/EXA work.
+
+--- a/src/Makefile.am	2026-11-11 14:57:12.487895229 -0500
++++ b/src/Makefile.am	2026-11-11 14:57:12.489761260 -0500
+@@ -23,7 +23,6 @@
+ 	 msm-swrender.c \
+ 	 msm-swalignedcopy.c \
+ 	 msm-exa.c \
+-	 msm-video.c \
+ 	 msm-output.c \
+ 	 msm-display.c \
+ 	 msm-cursor.c \
+--- a/src/msm-driver.c	2026-11-11 14:57:12.487934400 -0500
++++ b/src/msm-driver.c	2026-11-11 14:57:12.490723068 -0500
+@@ -978,8 +978,8 @@
+      MSMDRIFinishScreenInit(pScreen);
+ #endif
+ 
+-   /* Set up Xv */
+-   MSMInitVideo(pScreen);
++   /* Xv disabled: blmobile xserver 1.12.4 is built --disable-xv (0005) */
++   /* MSMInitVideo(pScreen); */
+ 
+    /* FIXME: Set up DPMS here */
+ 

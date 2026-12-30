@@ -10,7 +10,7 @@ that assumes ARMv6+.
 - `toolchain/` — pinned compilers + downstream kernel refs (no vendored source)
 - `packages/` — recipes built by `packages/build.sh` into a bpm repo
 - `builder/` — Kconfig frontend + rootfs/boot/SD image scripts
-- `board/` — hardware truth per device (`device.yml` authoritative)
+- `board/` — hardware truth per device (`device.yml` authoritative) and optional `overlay/{rootfs,initramfs}/` trees
 - `drv/` — open driver patches/modules (counterpart to `bin/`)
 - `bin/` — closed-blob manifests, extract-only (no binaries committed)
 - `bpm ->` external symlink (package manager, never vendored)

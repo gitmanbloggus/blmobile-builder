@@ -1,0 +1,33 @@
+# VARIANT htc-dream/mainline: the mainline 7.4 Dream kernel built from
+# ../htcdreamfulldriverdecomp/dream-mainline (toolchain/kernel-refs.yml
+# id trout-7.4-mainline) with a debug initramfs (builder/initramfs/init.mainline).
+# Same rootfs as htc-dream; build: buildctl build htc-dream/mainline kernel rootfs image
+CONFIG_BL_BOARD="htc-dream"
+CONFIG_BL_KERNEL_REF="trout-7.4-mainline"
+CONFIG_BL_PROFILE_MINIMAL=y
+# CONFIG_BL_PROFILE_PHONE is not set
+CONFIG_BL_PKG_BPM=y
+CONFIG_BL_PKG_BUSYBOX=y
+# CONFIG_BL_PKG_MUSL is not set
+CONFIG_BL_PKG_BL_INIT=y
+CONFIG_BL_PKG_BL_KEYMAPS=y
+CONFIG_BL_PKG_CA_CERTIFICATES=y
+CONFIG_BL_PKG_VITAL=y
+CONFIG_BL_PKG_BL_USBNET=y
+CONFIG_BL_PKG_DROPBEAR=y
+# CONFIG_BL_PKG_BL_DIALER is not set
+# CONFIG_BL_PKG_BL_SMS is not set
+CONFIG_BL_BLOB_MSM7201A_FW=y
+CONFIG_BL_DRV_SYNAPTICS_RMI_I2C=y
+CONFIG_BL_DRV_TROUT_PANEL=y
+CONFIG_BL_DRV_FB_LEGACY=y
+CONFIG_BL_ROOTFS_MB=64
+CONFIG_BL_INITRAMFS_MB=8
+CONFIG_BL_BOOT_IMG=y
+# no SD image: this variant boots the rootfs already on the card
+# CONFIG_BL_SD_IMG is not set
+CONFIG_BL_REPRODUCIBLE=y
+CONFIG_BL_BOARD_DREAM_ROOT="/dev/mmcblk0p3"
+CONFIG_BL_BOARD_DREAM_USB_NET=y
+CONFIG_BL_PKG_DREAM_AUDIO=y
+CONFIG_BL_PKG_DREAM_MEDIA=y

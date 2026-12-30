@@ -1,0 +1,29 @@
+name: sdl-image
+version: 1.2.12
+release: 1
+desc: SDL_image 1.2 (static, PNG/JPEG/BMP/PCX/XPM etc.)
+license: Zlib
+arch: [armv4t, armv5te, armv6]
+source: https://www.libsdl.org/projects/SDL_image/release/SDL_image-1.2.12.tar.gz
+sha256: 0b90722984561004de84847744d566809dbb9daf732a9e503b91a1b5a84e5699
+depends: [sdl, libpng, libjpeg, zlib]
+makedepends: []
+# Static world: the *-shared options would dlopen libpng/libjpeg at run
+# time, so they are off and the codecs link in directly. No TIFF/WebP.
+build: |
+  # AM_PATH_SDL wants sdl-config, which a static overlay has no
+  # runnable copy of: a pkg-config shim stands in.
+  mkdir -p .bin
+  printf '#!/bin/sh\ncase "$1" in --version) pkg-config --modversion sdl;; --cflags) pkg-config --cflags sdl;; --libs|--static-libs) pkg-config --libs sdl;; *) echo /usr;; esac\n' > .bin/sdl-config
+  chmod +x .bin/sdl-config; PATH="$PWD/.bin:$PATH"
+  for cs in /usr/share/automake-*/config.sub; do [ -d build-scripts ] && cp -f "$cs" build-scripts/config.sub && cp -f "${cs%.sub}.guess" build-scripts/config.guess; done
+  ./configure --host=arm-linux-musleabi --prefix=/usr --disable-shared --enable-static \
+    --disable-png-shared --disable-jpg-shared --disable-tif --disable-webp --disable-sdltest \
+    \
+    CC="$CC" CFLAGS="$CFLAGS" CPPFLAGS="$CPPFLAGS" LDFLAGS="$LDFLAGS"
+  make -j$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+package: |
+  make install DESTDIR="$PKGDIR"
+  find "$PKGDIR" -name '*.la' -delete
+  sed -i -e 's|^Libs: \(.*\)$|Libs: \1 -lpng16 -ljpeg -lz|' $(find "$PKGDIR" -name "*.pc")
+size_budget_kb: 1024

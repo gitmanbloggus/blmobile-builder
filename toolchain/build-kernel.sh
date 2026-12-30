@@ -1,6 +1,7 @@
 #!/bin/sh
 # toolchain/build-kernel.sh — build zImage + modules for a board. POSIX sh.
-# Usage: build-kernel.sh --board <codename> [--jobs N] [--out out/<board>]
+# Usage: build-kernel.sh --board <codename> [--jobs N] [--out out/<board>] [--ref <id>]
+#   --ref overrides device.yml's kernel ref (variants with their own kernel)
 # Reads board/<b>/device.yml (kernel ref/defconfig/fragment), applies
 # toolchain/configs fragment + drv/*/ patches scoped to the board.
 set -eu
@@ -8,13 +9,14 @@ set -eu
 here="$(dirname "$0")"
 root="$(cd "$here/.." && pwd)"
 
-board=""; jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"; out=""
+board=""; jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"; out=""; refarg=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--board) board="$2"; shift 2 ;;
 		--jobs) jobs="$2"; shift 2 ;;
 		--out) out="$2"; shift 2 ;;
-		*) echo "usage: build-kernel.sh --board <codename> [--jobs N]" >&2; exit 1 ;;
+		--ref) refarg="$2"; shift 2 ;;
+		*) echo "usage: build-kernel.sh --board <codename> [--jobs N] [--out DIR] [--ref ID]" >&2; exit 1 ;;
 	esac
 done
 [ -n "$board" ] || { echo "usage: build-kernel.sh --board <codename>" >&2; exit 1; }
@@ -25,6 +27,7 @@ dev="$root/board/$board/device.yml"
 kref="$(sed -n 's/^  ref: //p' "$dev" | head -n1)"
 defc="$(sed -n 's/^  defconfig: //p' "$dev" | head -n1)"
 frag="$(sed -n 's/^  fragment: //p' "$dev" | head -n1)"
+[ -n "$refarg" ] && kref="$refarg"
 [ -n "$kref" ] || { echo "build-kernel.sh: kernel ref missing in $dev" >&2; exit 1; }
 [ -n "$out" ] || out="$root/out/$board"
 
@@ -65,6 +68,42 @@ if [ "$(refget kind)" = "prebuilt" ]; then
 	{ echo "ref: $kref"; echo "image: $img $isha"; echo "modules: $mod $msha"; } > "$out/kernel.provenance"
 	echo "zImage -> $out/zImage"
 	echo "modules -> $out/modinst"
+	exit 0
+fi
+
+# Local kernel trees (kind: local): another checkout with its own build
+# script (e.g. the mainline Dream port). Run it, then stage its zImage
+# (DTB appended), its installed modules and the files it wants in the
+# initramfs (out/initramfs-extra/, picked up by mkinitramfs.sh).
+if [ "$(refget kind)" = "local" ]; then
+	ldir="${DREAM_MAINLINE:-$root/$(refget dir)}"
+	[ -d "$ldir" ] || { echo "build-kernel.sh: no local tree $ldir (set DREAM_MAINLINE=)" >&2; exit 1; }
+	ldir="$(cd "$ldir" && pwd)"
+	echo "== kernel: board=$board ref=$kref (local: $ldir) =="
+	b="$(refget build)"
+	# A clean environment: the tree picks its own compiler and paths, and
+	# buildctl's exports (OUT, BOARD, env.sh's older CROSS_COMPILE...) would
+	# redirect it.
+	[ -z "$b" ] || [ -n "${NO_KERNEL_BUILD:-}" ] ||
+		env -i PATH="$PATH" HOME="$HOME" sh "$ldir/$b" || exit 1
+	img="$ldir/$(refget image)"; mroot="$ldir/$(refget modules_root)"
+	[ -f "$img" ] || { echo "build-kernel.sh: no $img" >&2; exit 1; }
+	[ -d "$mroot/lib/modules" ] || { echo "build-kernel.sh: no $mroot/lib/modules" >&2; exit 1; }
+	mkdir -p "$out"
+	cp "$img" "$out/zImage"
+	rm -rf "$out/modinst" "$out/initramfs-extra"; mkdir -p "$out/modinst/lib" "$out/initramfs-extra"
+	cp -a "$mroot/lib/modules" "$out/modinst/lib/"
+	for f in $(refget initramfs_extra); do
+		[ -f "$mroot/$f" ] || { echo "build-kernel.sh: no $mroot/$f" >&2; exit 1; }
+		mkdir -p "$out/initramfs-extra/$(dirname "$f")"
+		cp -a "$mroot/$f" "$out/initramfs-extra/$f"
+	done
+	{ echo "ref: $kref"; echo "local: $ldir"
+	  (cd "$ldir" && git -C linux-mainline describe --always --dirty 2>/dev/null | sed 's/^/tree: /') || true
+	  echo "image: $(sha256sum "$out/zImage" | awk '{print $1}')"; } > "$out/kernel.provenance"
+	echo "zImage -> $out/zImage"
+	echo "modules -> $out/modinst"
+	echo "initramfs extras -> $out/initramfs-extra"
 	exit 0
 fi
 

@@ -41,3 +41,17 @@ toolchains:
     source: https://mirrors.edge.kernel.org/pub/tools/crosstool/files/bin/x86_64/4.8.5/x86_64-gcc-4.8.5-nolibc-arm-linux-gnueabi.tar.xz
     sha256: 081872a01875ebec7f9d5e5938ddcd94baa8e24a773fd2f45fdec755d881f35e
     note: kernel.org crosstool (x86_64 hosted). Minimum GCC for SHR HEAD's -mno-unaligned-access boot fix (4.6 and earlier reject the flag); era 4.3.1 cannot build this tree.
+  - name: gcc-13-musl1124-armv6  # modern compiler, device ABI (musl 1.1.24)
+    gcc: "13.3.0"
+    libc: musl-1.1.24
+    target: arm-linux-musleabi
+    march: armv6
+    cflags: "-Os -march=armv6 -mfloat-abi=soft -marm"
+    note: built by toolchain/build-toolchain-modern-1124.sh (musl-cross-make, same pin). Use for armv6 packages linking shared libc on the device; gcc-13-musl-armv6 (musl 1.2.5) is static-only.
+  - name: gcc-13-musl-armv6     # modern userland (C++17/20 software, static only)
+    gcc: "13.3.0"
+    libc: musl-1.2.5
+    target: arm-linux-musleabi
+    march: armv6
+    cflags: "-Os -march=armv6 -mfloat-abi=soft -marm"
+    note: built by toolchain/build-toolchain-modern.sh (musl-cross-make, same pin). Link statically; the device runs musl 1.1.24. Kernel and base packages keep the 4.x toolchains.

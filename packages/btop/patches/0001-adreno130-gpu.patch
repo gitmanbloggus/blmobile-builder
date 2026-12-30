@@ -1,0 +1,96 @@
+diff -ruN a/src/linux/btop_collect.cpp b/src/linux/btop_collect.cpp
+--- a/src/linux/btop_collect.cpp	2026-11-11 21:47:55.678328551 -0500
++++ b/src/linux/btop_collect.cpp	2026-11-11 21:47:55.719866294 -0500
+@@ -244,6 +244,16 @@
+ 		template <bool is_init> bool collect(gpu_info* gpus_slice);
+ 		uint32_t device_count = 0;
+ 	}
++
++	//? Adreno 130 (HTC Dream, blmobile): adreno130.ko publishes an approximate
++	//? busy percentage, measured between driver calls, in /proc/adreno130.
++	namespace Adreno {
++		const char* proc_path = "/proc/adreno130";
++		bool initialized = false;
++		bool init();
++		template <bool is_init> bool collect(gpu_info* gpus_slice);
++		uint32_t device_count = 0;
++	}
+ #endif
+ }
+ 
+@@ -311,6 +321,7 @@
+ 		Gpu::Nvml::init();
+ 		Gpu::Rsmi::init();
+ 		Gpu::Intel::init();
++		Gpu::Adreno::init();
+ 		if (not Gpu::gpu_names.empty()) {
+ 			for (auto const& [key, _] : Gpu::gpus[0].gpu_percent)
+ 				Cpu::available_fields.push_back(key);
+@@ -1793,6 +1804,59 @@
+ 		}
+ 	}
+ 
++	namespace Adreno {
++		//? Reads "key value" lines; returns -1 if the key is missing.
++		static long long read_key(const string& key) {
++			ifstream f(proc_path);
++			string k;
++			long long v;
++			while (f >> k >> v)
++				if (k == key) return v;
++			return -1;
++		}
++
++		bool init() {
++			if (initialized) return false;
++			if (read_key("busy_pct") < 0) {
++				Logger::debug("No /proc/adreno130, Adreno GPU will not be shown");
++				return false;
++			}
++			device_count = 1;
++			gpus.resize(gpus.size() + device_count);
++			gpu_names.resize(gpus.size());
++			gpu_names[gpus.size() - 1] = "Adreno 130";
++			initialized = true;
++			Adreno::collect<1>(gpus.data() + gpus.size() - 1);
++			return true;
++		}
++
++		template <bool is_init> bool collect(gpu_info* gpus_slice) {
++			if (!initialized) return false;
++			if constexpr(is_init) {
++				gpus_slice->supported_functions = {
++					.gpu_utilization = true,
++					.mem_utilization = false,
++					.gpu_clock = true,
++					.mem_clock = false,
++					.pwr_usage = false,
++					.pwr_state = false,
++					.temp_info = false,
++					.mem_total = false,
++					.mem_used = false,
++					.pcie_txrx = false,
++					.encoder_utilization = false,
++					.decoder_utilization = false
++				};
++			}
++			long long pct = read_key("busy_pct");
++			long long clients = read_key("clients");
++			gpus_slice->gpu_percent.at("gpu-totals").push_back(clamp(pct < 0 ? 0ll : pct, 0ll, 100ll));
++			//? grp_clk runs at 128 MHz while any client holds /dev/hw3d.
++			gpus_slice->gpu_clock_speed = clients > 0 ? 128 : 0;
++			return true;
++		}
++	}
++
+ 	//? Collect data from GPU-specific libraries
+ 	auto collect(bool no_update) -> vector<gpu_info>& {
+ 		if (Runner::stopping or (no_update and not gpus.empty())) return gpus;
+@@ -1803,6 +1867,7 @@
+ 		Nvml::collect<0>(gpus.data()); // raw pointer to vector data, size == Nvml::device_count
+ 		Rsmi::collect<0>(gpus.data() + Nvml::device_count); // size = Rsmi::device_count
+ 		Intel::collect<0>(gpus.data() + Nvml::device_count + Rsmi::device_count); // size = Intel::device_count
++		Adreno::collect<0>(gpus.data() + Nvml::device_count + Rsmi::device_count + Intel::device_count);
+ 
+ 		//* Calculate average usage
+ 		long long avg = 0;
