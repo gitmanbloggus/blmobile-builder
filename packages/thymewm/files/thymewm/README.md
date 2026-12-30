@@ -133,17 +133,19 @@ side cards in the carousel.
     every installed custom widget package with previews. Press-drag a widget
     onto the desktop to add it (or move an existing one) at the drop cell.
 - **Internal apps & Xorg placeholder**
-  - Default shortcuts are the four internal apps: **About**, **Themes**,
-    **Settings** and **Terminal**, all running inside the shell without Xorg.
-    About shows version/theme/display/widget-package info; Terminal provides a
-    command prompt with scrollback (`clear`/`exit` work).
+  - Default shortcuts are the three internal apps: **About**, **Themes** and
+    **Settings**, all running inside the shell without Xorg. About shows
+    version/theme/display/widget-package info.
+  - **Terminal** is the external `xterm` launcher entry (provided by the `st`
+    package as `/usr/bin/xterm`), launched through the normal Xorg handoff
+    rather than an in-shell terminal emulator.
   - **On-screen keyboard**: a responsive QWERTY/123-symbol keyboard slides up
-    for Terminal and the Search overlay, with Shift, Backspace, Space, Enter,
-    digits and common shell punctuation. It sits above the nav bar and resizes
-    Terminal's input/output area while open. When a hardware keyboard is
-    detected (any X11 display, or a full keyboard on the fbdev evdev node) it
-    stays hidden; the **ABC** button in the Terminal header toggles it manually.
-  - External Xorg applications still use the offscreen X-server handoff. While
+    for the Search overlay and text fields, with Shift, Backspace, Space, Enter,
+    digits and common shell punctuation. It sits above the nav bar. When a
+    hardware keyboard is detected (any X11 display, or a full keyboard on the
+    fbdev evdev node) it stays hidden; the **ABC** button in an active X11
+    app's status bar toggles it manually.
+  - External Xorg applications use the offscreen X-server handoff. While
     it starts (and if it fails because Xorg/Xvfb is missing) a full-screen app
     placeholder is shown with the app icon/name and the error; Back/Home returns
     to the launcher instead of flashing straight back.
@@ -388,7 +390,7 @@ cmake --install build --prefix /usr
 | Carousel: tap side cards, Left/Right | Browse themes (when 2+ are installed) |
 | Carousel: tap centre card, Return | Apply selected theme |
 | Carousel: Back / Esc | Close without applying |
-| Tap Search widget or Terminal | Open with the on-screen keyboard (physical keys still work too) |
+| Tap Search widget | Open with the on-screen keyboard (physical keys still work too) |
 | OSK: 123 / ABC, Shift, Del, Space, Enter | Switch symbols/letters, uppercase, backspace, space, run/submit |
 | Esc on desktop | Close search, picker or recents |
 

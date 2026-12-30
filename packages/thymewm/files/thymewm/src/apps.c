@@ -143,7 +143,7 @@ bool thyme_app_is_internal(const char *id)
 {
     if (!id) return false;
     return strcmp(id, "about") == 0 || strcmp(id, "themes") == 0 ||
-           strcmp(id, "settings") == 0 || strcmp(id, "terminal") == 0;
+           strcmp(id, "settings") == 0;
 }
 
 static void glyph_from_name(thyme_app_t *app)

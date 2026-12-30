@@ -28,10 +28,12 @@
       "home": true
     },
     {
-      "id": "terminal",
+      "id": "xterm",
       "name": "Terminal",
       "glyph": ">_",
+      "icon": "terminal",
       "color": "#4a6a7a",
+      "exec": ["xterm"],
       "dock": true,
       "home": true
     }

@@ -213,6 +213,7 @@ config BL_PKG_GTK3
 config BL_PKG_THYMEWM
 	bool "thymewm (mobile X11 WM + LVGL shell)"
 	default n
+	select BL_PKG_ST
 
 config BL_PKG_GTK2
 	bool "gtk2 (GTK+ 2 legacy toolkit)"

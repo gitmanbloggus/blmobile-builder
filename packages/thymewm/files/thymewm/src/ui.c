@@ -531,15 +531,6 @@ struct thyme_ui {
     lv_obj_t *about_body;
     bool about_open;
     bool about_fullscreen;
-    lv_obj_t *terminal_overlay;
-    lv_obj_t *terminal_output_box;
-    lv_obj_t *terminal_output;
-    lv_obj_t *terminal_input_line;
-    lv_obj_t *terminal_input_bar;
-    char terminal_log[4096];
-    char terminal_cmd[160];
-    bool terminal_open;
-    bool terminal_fullscreen;
     lv_obj_t *keyboard;
     lv_obj_t *app_kb_btn;  /* status-bar keyboard toggle while an app is active */
     bool keyboard_open;
@@ -1470,8 +1461,6 @@ static void status_bar_press_lost_cb(lv_event_t *e);
 static void close_power_menu(thyme_ui_t *ui);
 static void open_about(thyme_ui_t *ui);
 static void close_about(thyme_ui_t *ui);
-static void open_terminal(thyme_ui_t *ui);
-static void close_terminal(thyme_ui_t *ui);
 static void build_dock(thyme_ui_t *ui);
 static void dock_remove_cb(lv_event_t *e);
 static void keyboard_show(thyme_ui_t *ui);
@@ -1479,7 +1468,6 @@ static void keyboard_hide(thyme_ui_t *ui);
 static void keyboard_rebuild(thyme_ui_t *ui);
 static void app_kb_sync(thyme_ui_t *ui);
 static void app_kb_toggle_cb(lv_event_t *e);
-static void layout_terminal_overlay(thyme_ui_t *ui);
 static void layout_settings_overlay(thyme_ui_t *ui, bool fullscreen);
 static void layout_theme_picker(thyme_ui_t *ui, bool fullscreen);
 static void layout_about_overlay(thyme_ui_t *ui, bool fullscreen);
@@ -1493,7 +1481,6 @@ bool thyme_ui_open_internal_app(thyme_ui_t *ui, const thyme_app_t *app)
     if (strcmp(app->id, "about") == 0) open_about(ui);
     else if (strcmp(app->id, "themes") == 0) open_picker(ui);
     else if (strcmp(app->id, "settings") == 0) open_settings(ui);
-    else if (strcmp(app->id, "terminal") == 0) open_terminal(ui);
     else handled = false;
     if (handled && ui->actions.record_recent_app) {
         ui->actions.record_recent_app(ui->actions.userdata, app);
@@ -8766,7 +8753,7 @@ void thyme_ui_power_key(thyme_ui_t *ui)
 }
 
 /* ------------------------------------------------------------------------- */
-/* Internal apps: About / Terminal, plus Xorg app placeholder                 */
+/* Internal apps: About, plus Xorg app placeholder                           */
 /* ------------------------------------------------------------------------- */
 
 static void about_done_cb(lv_event_t *e)
@@ -8792,14 +8779,13 @@ static void close_about(thyme_ui_t *ui)
     ui->about_open = false;
     ui_overlay_close(ui, ui->about_overlay);
     ui_forget_internal_recent(ui, "about");
-    if (!ui->terminal_open && !ui->settings_open && !ui->picker_open)
+    if (!ui->settings_open && !ui->picker_open)
         ui_restore_shell_chrome(ui);
 }
 
 static void open_about(thyme_ui_t *ui)
 {
     if (!ui || !ui->about_overlay) return;
-    if (ui->terminal_open) close_terminal(ui);
     close_quick_panel(ui, false);
     if (ui->page_edit_open) close_page_edit(ui);
     if (ui->edit_open) close_edit(ui);
@@ -8846,7 +8832,7 @@ static void build_about_overlay(thyme_ui_t *ui)
         "Display: %dx%d\n"
         "Widget packages: %d\n\n"
         "Internal apps:\n"
-        "  About, Themes, Settings, Terminal\n\n"
+        "  About, Themes, Settings\n\n"
         "External Xorg apps are launched through an offscreen X server "
         "handoff. If Xorg is unavailable, a placeholder stays on screen; "
         "press Back or Home to return.",
@@ -8859,92 +8845,6 @@ static void build_about_overlay(thyme_ui_t *ui)
     layout_about_overlay(ui, internal_app_fullscreen(ui, "about"));
 
     lv_obj_set_hidden(overlay, true);
-}
-
-static void terminal_update_output(thyme_ui_t *ui)
-{
-    if (!ui || !ui->terminal_output) return;
-    lv_label_set_text(ui->terminal_output, ui->terminal_log);
-    if (ui->terminal_output_box) {
-        lv_obj_update_layout(ui->terminal_output_box);
-        lv_obj_scroll_to_y(ui->terminal_output_box, LV_COORD_MAX, LV_ANIM_OFF);
-    }
-}
-
-static void terminal_update_input(thyme_ui_t *ui)
-{
-    if (!ui || !ui->terminal_input_line) return;
-    char buf[200];
-    snprintf(buf, sizeof(buf), "> %s_", ui->terminal_cmd);
-    lv_label_set_text(ui->terminal_input_line, buf);
-}
-
-static void terminal_append(thyme_ui_t *ui, const char *text)
-{
-    if (!ui || !text) return;
-    size_t used = strlen(ui->terminal_log);
-    size_t cap = sizeof(ui->terminal_log);
-    if (used >= cap - 1) return;
-    size_t n = strlen(text);
-    if (used + n >= cap) n = cap - 1 - used;
-    memcpy(ui->terminal_log + used, text, n);
-    ui->terminal_log[used + n] = '\0';
-}
-
-static void terminal_run_command(thyme_ui_t *ui)
-{
-    if (!ui) return;
-    char cmd[sizeof(ui->terminal_cmd)];
-    snprintf(cmd, sizeof(cmd), "%s", ui->terminal_cmd);
-    ui->terminal_cmd[0] = '\0';
-    terminal_update_input(ui);
-    if (cmd[0] == '\0') return;
-    if (strcmp(cmd, "clear") == 0) {
-        ui->terminal_log[0] = '\0';
-        terminal_update_output(ui);
-        return;
-    }
-    if (strcmp(cmd, "exit") == 0) {
-        close_terminal(ui);
-        return;
-    }
-    char line[220];
-    snprintf(line, sizeof(line), "$ %s\n", cmd);
-    terminal_append(ui, line);
-    FILE *p = popen(cmd, "r");
-    if (p) {
-        char buf[256];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof(buf) - 1, p)) > 0) {
-            buf[n] = '\0';
-            terminal_append(ui, buf);
-        }
-        pclose(p);
-    } else {
-        terminal_append(ui, "cannot run command\n");
-    }
-    terminal_append(ui, "\n");
-    terminal_update_output(ui);
-}
-
-static void terminal_done_cb(lv_event_t *e)
-{
-    close_terminal(lv_event_get_user_data(e));
-}
-
-/* Manual on-screen keyboard toggle: with a hardware keyboard attached the
- * OSK is suppressed, this brings it back (and hides it again). */
-static void terminal_kb_cb(lv_event_t *e)
-{
-    thyme_ui_t *ui = lv_event_get_user_data(e);
-    if (!ui) return;
-    if (ui->keyboard_open) {
-        ui->keyboard_forced = false;
-        keyboard_hide(ui);
-    } else {
-        ui->keyboard_forced = true;
-        keyboard_show(ui);
-    }
 }
 
 static void app_kb_sync(thyme_ui_t *ui)
@@ -8969,107 +8869,6 @@ static void app_kb_toggle_cb(lv_event_t *e)
         keyboard_show(ui);
     }
     app_kb_sync(ui);
-}
-
-static void close_terminal(thyme_ui_t *ui)
-{
-    if (!ui || !ui->terminal_overlay) return;
-    if (!ui->terminal_open) return;
-    ui->terminal_open = false;
-    keyboard_hide(ui);
-    ui_overlay_close(ui, ui->terminal_overlay);
-    ui->terminal_fullscreen = false;
-    layout_terminal_overlay(ui);
-    ui_forget_internal_recent(ui, "terminal");
-    if (!ui->about_open && !ui->settings_open && !ui->picker_open)
-        ui_restore_shell_chrome(ui);
-}
-
-static void open_terminal(thyme_ui_t *ui)
-{
-    if (!ui || !ui->terminal_overlay) return;
-    if (ui->about_open) close_about(ui);
-    close_quick_panel(ui, false);
-    if (ui->page_edit_open) close_page_edit(ui);
-    if (ui->edit_open) close_edit(ui);
-    drawer_force_hide(ui);
-    bool fullscreen = internal_app_fullscreen(ui, "terminal");
-    ui->terminal_open = true;
-    ui->terminal_fullscreen = fullscreen;
-    ui->terminal_cmd[0] = '\0';
-    if (ui->terminal_log[0] == '\0') {
-        snprintf(ui->terminal_log, sizeof(ui->terminal_log),
-                 "ThymeWM Terminal\nType a command and press Enter. Back closes.\n\n");
-    }
-    terminal_update_output(ui);
-    terminal_update_input(ui);
-    layout_internal_app_overlay(ui, ui->terminal_overlay, fullscreen);
-    ui_apply_internal_app_chrome(ui, fullscreen, false);
-    ui_overlay_open(ui, ui->terminal_overlay, S(10));
-    keyboard_show(ui);
-    layout_terminal_overlay(ui);
-}
-
-static void build_terminal_overlay(thyme_ui_t *ui)
-{
-    const thyme_theme_t *t = ui->theme;
-    lv_obj_t *overlay = plain_obj(ui->screen);
-    ui->terminal_overlay = overlay;
-    lv_obj_set_pos(overlay, 0, 0);
-    lv_obj_set_size(overlay, ui->screen_w, ui->screen_h);
-    lv_obj_set_style_bg_color(overlay,
-        to_lv_color(color_mix(t->palette.background, (thyme_color_t){0, 0, 0}, 35)), 0);
-    lv_obj_set_style_bg_opa(overlay, LV_OPA_COVER, 0);
-    lv_obj_set_clickable(overlay, true);
-
-    int top_h = S(38);
-    lv_obj_t *bar = plain_obj(overlay);
-    lv_obj_set_pos(bar, 0, 0);
-    lv_obj_set_size(bar, ui->screen_w, top_h);
-    lv_obj_set_style_bg_color(bar, ui->pal.surface, 0);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(bar, S(1), 0);
-    lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_color(bar, ui->pal.outline, 0);
-    lv_obj_t *title = make_label_lv(bar, "Terminal", pick_font(14), ui->pal.text);
-    lv_obj_align(title, LV_ALIGN_LEFT_MID, S(12), 0);
-    make_button(ui, bar, "ABC", UI_BTN_GHOST, ui->screen_w - S(72) - S(52), S(4),
-                S(48), top_h - S(8), terminal_kb_cb, ui);
-    make_button(ui, bar, "Done", UI_BTN_SECONDARY, ui->screen_w - S(72), S(4),
-                S(64), top_h - S(8), terminal_done_cb, ui);
-
-    int input_h = S(28);
-    int bottom_res = nav_height(ui);
-    int out_y = top_h + S(2);
-    int out_h = ui->screen_h - out_y - input_h - bottom_res - S(2);
-    if (out_h < S(60)) out_h = S(60);
-    lv_obj_t *out = plain_obj(overlay);
-    ui->terminal_output_box = out;
-    lv_obj_set_pos(out, 0, out_y);
-    lv_obj_set_size(out, ui->screen_w, out_h);
-    lv_obj_set_scrollable(out, true);
-    lv_obj_set_scrollbar_mode(out, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_style_bg_opa(out, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_pad_all(out, S(8), 0);
-    ui->terminal_output = make_label_lv(out, "", pick_font(12), ui->pal.text);
-    lv_obj_set_width(ui->terminal_output, ui->screen_w - S(16));
-    lv_label_set_long_mode(ui->terminal_output, LV_LABEL_LONG_MODE_WRAP);
-
-    lv_obj_t *inbar = plain_obj(overlay);
-    ui->terminal_input_bar = inbar;
-    lv_obj_set_pos(inbar, 0, ui->screen_h - bottom_res - input_h);
-    lv_obj_set_size(inbar, ui->screen_w, input_h);
-    lv_obj_set_style_bg_color(inbar, ui->pal.surface, 0);
-    lv_obj_set_style_bg_opa(inbar, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(inbar, S(1), 0);
-    lv_obj_set_style_border_side(inbar, LV_BORDER_SIDE_TOP, 0);
-    lv_obj_set_style_border_color(inbar, ui->pal.outline, 0);
-    ui->terminal_input_line = make_label_lv(inbar, "> _", pick_font(12), ui->pal.accent);
-    lv_obj_align(ui->terminal_input_line, LV_ALIGN_LEFT_MID, S(10), 0);
-    lv_obj_set_width(ui->terminal_input_line, ui->screen_w - S(20));
-    lv_label_set_long_mode(ui->terminal_input_line, LV_LABEL_LONG_MODE_DOTS);
-
-    lv_obj_set_hidden(overlay, true);
 }
 
 static const osk_key_t OSK_ROW0[10] = {
@@ -9264,34 +9063,7 @@ static void build_keyboard(thyme_ui_t *ui)
 static int keyboard_bottom_reserve(const thyme_ui_t *ui)
 {
     if (!ui) return 0;
-    if (ui->terminal_open && ui->terminal_fullscreen) return 0;
     return nav_height(ui);
-}
-
-static void layout_terminal_overlay(thyme_ui_t *ui)
-{
-    if (!ui || !ui->terminal_overlay) return;
-    int top_h = S(38);
-    int input_h = S(28);
-    int bottom_res = keyboard_bottom_reserve(ui);
-    int kb_h = 0;
-    if (ui->keyboard_open && ui->keyboard) kb_h = lv_obj_get_height(ui->keyboard);
-    int overlay_h = lv_obj_get_height(ui->terminal_overlay);
-    int input_y = overlay_h - kb_h - input_h;
-    if (input_y < top_h + S(20)) input_y = top_h + S(20);
-    if (ui->terminal_input_bar) lv_obj_set_y(ui->terminal_input_bar, input_y);
-    if (ui->terminal_output_box) {
-        int out_y = top_h + S(2);
-        int out_h = input_y - out_y - S(2);
-        if (out_h < S(40)) out_h = S(40);
-        lv_obj_set_size(ui->terminal_output_box, ui->screen_w, out_h);
-    }
-    if (ui->keyboard_open && ui->keyboard) {
-        int kb_y = ui->screen_h - bottom_res - kb_h;
-        lv_obj_set_pos(ui->keyboard, 0, kb_y);
-        lv_obj_move_foreground(ui->keyboard);
-        if (!ui->terminal_fullscreen && ui->nav_bar) lv_obj_move_foreground(ui->nav_bar);
-    }
 }
 
 static void keyboard_show(thyme_ui_t *ui)
@@ -9307,9 +9079,8 @@ static void keyboard_show(thyme_ui_t *ui)
     keyboard_rebuild(ui);
     show_if(ui->keyboard, true);
     lv_obj_move_foreground(ui->keyboard);
-    if (ui->nav_bar && !(ui->terminal_open && ui->terminal_fullscreen))
+    if (ui->nav_bar)
         lv_obj_move_foreground(ui->nav_bar);
-    layout_terminal_overlay(ui);
     app_kb_sync(ui);
 }
 
@@ -9318,7 +9089,6 @@ static void keyboard_hide(thyme_ui_t *ui)
     if (!ui || !ui->keyboard) return;
     ui->keyboard_open = false;
     show_if(ui->keyboard, false);
-    layout_terminal_overlay(ui);
     app_kb_sync(ui);
 }
 
@@ -10014,7 +9784,6 @@ static void show_home_layer(thyme_ui_t *ui)
     ui->suppress_tile_click = false;
     ui->suppress_recent_forget = true;
     close_about(ui);
-    close_terminal(ui);
     ui->suppress_recent_forget = false;
     keyboard_hide(ui);
     thyme_ui_hide_app_placeholder(ui);
@@ -10191,7 +9960,6 @@ thyme_ui_t *thyme_ui_create(const thyme_theme_t *theme, const thyme_apps_t *apps
     build_recents_overlay(ui);
     build_page_edit_overlay(ui);
     build_about_overlay(ui);
-    build_terminal_overlay(ui);
     build_app_placeholder(ui);
     build_keyboard(ui);
     build_nav_bar(ui); /* topmost, above all overlays, when enabled in Settings */
@@ -10277,7 +10045,6 @@ void thyme_ui_show_recents(thyme_ui_t *ui, const thyme_task_t *tasks, int count)
     if (!ui) return;
     ui->suppress_recent_forget = true;
     close_about(ui);
-    close_terminal(ui);
     ui->suppress_recent_forget = false;
     close_quick_panel(ui, false);
     if (ui->edit_open) close_edit(ui);
@@ -10309,26 +10076,6 @@ bool thyme_ui_handle_key(thyme_ui_t *ui, thyme_ui_key_t key, const char *text)
     if (!ui) return false;
     if (ui->power_open) {
         if (key == THYME_UI_KEY_ESCAPE) close_power_menu(ui);
-        return true;
-    }
-    if (ui->terminal_open) {
-        if (key == THYME_UI_KEY_ESCAPE) {
-            close_terminal(ui);
-        } else if (key == THYME_UI_KEY_BACKSPACE) {
-            size_t len = strlen(ui->terminal_cmd);
-            if (len > 0) ui->terminal_cmd[len - 1] = '\0';
-            terminal_update_input(ui);
-        } else if (key == THYME_UI_KEY_ENTER) {
-            terminal_run_command(ui);
-        } else if (key == THYME_UI_KEY_TEXT && text) {
-            size_t len = strlen(ui->terminal_cmd);
-            for (const char *p = text; *p && len + 1 < sizeof(ui->terminal_cmd); p++) {
-                unsigned char c = (unsigned char)*p;
-                if (c >= 0x20 && c < 0x7f && c != 0x7f) ui->terminal_cmd[len++] = (char)c;
-            }
-            ui->terminal_cmd[len] = '\0';
-            terminal_update_input(ui);
-        }
         return true;
     }
     if (ui->about_open) {
@@ -10450,10 +10197,6 @@ bool thyme_ui_handle_back(thyme_ui_t *ui)
     if (!ui) return false;
     if (ui->power_open) {
         close_power_menu(ui);
-        return true;
-    }
-    if (ui->terminal_open) {
-        close_terminal(ui);
         return true;
     }
     if (ui->about_open) {

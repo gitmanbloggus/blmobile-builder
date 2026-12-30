@@ -1,6 +1,6 @@
 name: thymewm
 version: 0.1.0
-release: 4
+release: 5
 desc: Mobile-first X11 WM + LVGL shell, themes/launcher, direct fbdev backend
 license: MIT
 arch: [armv6]
@@ -8,7 +8,7 @@ source: local
 sha256: skip
 # Build-time static X11/XCB deps; the resulting binary is static (musl, LVGL,
 # Xlib, xcb, XTest all linked in), so the runtime package has no lib deps.
-depends: [libx11, libxext, libxcb]
+depends: [libx11, libxext, libxcb, st]
 makedepends: []
 build: |
   # LVGL 9.6.1 is fetched by CMake (pinned URL + SHA-256) on first configure

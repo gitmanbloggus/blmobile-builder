@@ -55,7 +55,7 @@ typedef struct {
  */
 bool thyme_apps_load(const char *path, thyme_apps_t *out, char *err, size_t err_size);
 
-/* Internal shell apps (About, Themes, Settings, Terminal) do not need exec. */
+/* Internal shell apps (About, Themes, Settings) do not need exec. */
 bool thyme_app_is_internal(const char *id);
 
 /*

@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Terminal
-Exec=st-utf8
+Comment=Terminal emulator (xterm / st)
+Exec=xterm
 Icon=utilities-terminal
 StartupWMClass=st-256color

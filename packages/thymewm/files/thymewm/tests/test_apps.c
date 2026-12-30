@@ -63,9 +63,11 @@ int main(void)
         CHECK(apps.apps[0].home && apps.apps[0].dock);
         CHECK(strcmp(apps.apps[1].id, "themes") == 0 && apps.apps[1].home && apps.apps[1].dock);
         CHECK(strcmp(apps.apps[2].id, "settings") == 0 && apps.apps[2].home && apps.apps[2].dock);
-        CHECK(strcmp(apps.apps[3].id, "terminal") == 0 && apps.apps[3].home && apps.apps[3].dock);
+        CHECK(strcmp(apps.apps[3].id, "xterm") == 0 && apps.apps[3].home && apps.apps[3].dock);
         CHECK(apps.apps[3].glyph[0] == '>' && apps.apps[3].glyph[1] == '_');
-        CHECK(!apps.apps[0].has_exec && !apps.apps[3].has_exec);
+        CHECK(!apps.apps[0].has_exec && apps.apps[3].has_exec);
+        CHECK(apps.apps[3].argc == 1 && strcmp(apps.apps[3].exec[0], "xterm") == 0);
+        CHECK(!thyme_app_is_internal("terminal"));
     }
 
     char dir[] = "/tmp/thymewm-apps-XXXXXX";

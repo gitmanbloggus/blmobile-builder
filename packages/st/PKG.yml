@@ -1,6 +1,6 @@
 name: st
 version: 0.9.2
-release: 1
+release: 2
 desc: suckless simple terminal (Xft, UTF-8), also installed as xterm for Terminal=true desktop entries
 license: MIT
 arch: [armv4t, armv5te, armv6]
@@ -28,6 +28,6 @@ package: |
   ln -s st "$PKGDIR/usr/bin/xterm"
   install -Dm755 "$PKGFILES/st-utf8" "$PKGDIR/usr/bin/st-utf8"
   install -Dm755 "$PKGFILES/btop-term" "$PKGDIR/usr/bin/btop-term"
-  install -Dm644 "$PKGFILES/st.desktop" "$PKGDIR/usr/share/applications/st.desktop"
+  install -Dm644 "$PKGFILES/xterm.desktop" "$PKGDIR/usr/share/applications/xterm.desktop"
   install -Dm644 "$PKGFILES/btop.desktop" "$PKGDIR/usr/share/applications/btop.desktop"
 size_budget_kb: 2048

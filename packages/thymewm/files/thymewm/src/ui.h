@@ -110,7 +110,7 @@ void thyme_ui_show_app_placeholder(thyme_ui_t *ui, const thyme_app_t *app, const
                                    int x, int y, int w, int h);
 void thyme_ui_update_app_placeholder(thyme_ui_t *ui, const char *message, bool error);
 void thyme_ui_hide_app_placeholder(thyme_ui_t *ui);
-/* Open one of the in-shell apps (About/Themes/Settings/Terminal) by app entry.
+/* Open one of the in-shell apps (About/Themes/Settings) by app entry.
  * Returns false if the id is not an internal app. */
 bool thyme_ui_open_internal_app(thyme_ui_t *ui, const thyme_app_t *app);
 
