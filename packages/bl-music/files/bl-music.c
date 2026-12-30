@@ -23,6 +23,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -31,11 +32,15 @@
 #include <strings.h>
 #include <sys/ioctl.h>
 #include <sys/select.h>
+#include <sys/soundcard.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#define MINIMP3_IMPLEMENTATION
+#include "minimp3.h"
 
 /* ---- palette (matches Thyme Browser/ThymeWM dark theme) ---- */
 #define COL_BG      0x0d1014
@@ -64,6 +69,7 @@ typedef struct {
 } UiColor;
 
 enum { ST_IDLE = 0, ST_PLAYING, ST_PAUSED };
+enum { BK_NONE = 0, BK_HW, BK_SOFT };
 enum {
 	PK_NONE = 0, PK_LIST, PK_PREV, PK_PLAY, PK_STOP, PK_NEXT, PK_VOL, PK_DEV
 };
@@ -80,6 +86,7 @@ typedef struct {
 	Pixmap back;
 	int w, h;
 	int need_redraw;
+	int autoplay;
 
 	XftFont *f_hdr, *f_title, *f_row, *f_body, *f_small;
 	UiColor c_bg, c_panel, c_panel2, c_border, c_text, c_muted;
@@ -92,7 +99,16 @@ typedef struct {
 
 	int state;
 	int playing;
+	int backend;
 	pid_t child;
+	pthread_t soft_tid;
+	volatile int soft_running;
+	volatile int soft_stop;
+	volatile int soft_paused;
+	volatile int soft_done;
+	volatile int soft_err;
+	volatile int soft_silent;
+	volatile int soft_vol;
 	int volume;		/* 0..7 */
 	int dev;		/* 1=speaker, 2=headset */
 	double elapsed_base;
@@ -519,6 +535,207 @@ static double mp3_duration(const char *path)
 	return dur;
 }
 
+/* ---- software playback: minimp3 -> OSS /dev/dsp ---- */
+static int dsp_write_all(App *a, int fd, const unsigned char *p, size_t n)
+{
+	while (n > 0) {
+		ssize_t w;
+		if (a->soft_stop) return -1;
+		if (a->soft_paused) {
+			usleep(5000);
+			continue;
+		}
+		w = write(fd, p, n);
+		if (w > 0) {
+			p += w;
+			n -= (size_t)w;
+			continue;
+		}
+		if (w < 0 && errno == EINTR) continue;
+		if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+			usleep(2000);
+			continue;
+		}
+		return -1;
+	}
+	return 0;
+}
+
+static int open_dsp(int rate, int channels, int *file_sink)
+{
+	const char *dev = getenv("BL_MUSIC_DSP");
+	struct stat st;
+	int fd, fmt = AFMT_S16_LE, ch = channels, sp = rate;
+	int frag = (4 << 16) | 10;	/* 4 x 1 KiB fragments if supported */
+
+	*file_sink = 0;
+	if (!dev || !*dev) dev = "/dev/dsp";
+	/* Regular file sink: write raw S16 decoded PCM (useful for tests/offline). */
+	if (stat(dev, &st) == 0 && S_ISREG(st.st_mode)) {
+		fd = open(dev, O_WRONLY | O_TRUNC);
+		if (fd < 0) return -1;
+		*file_sink = 1;
+		return fd;
+	}
+	fd = open(dev, O_WRONLY | O_NONBLOCK);
+	if (fd < 0) return -1;
+	ioctl(fd, SNDCTL_DSP_SETFRAGMENT, &frag);
+	if (ioctl(fd, SNDCTL_DSP_SETFMT, &fmt) < 0 || fmt != AFMT_S16_LE ||
+	    ioctl(fd, SNDCTL_DSP_CHANNELS, &ch) < 0 || ch != channels ||
+	    ioctl(fd, SNDCTL_DSP_SPEED, &sp) < 0 || sp != rate) {
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+static void *soft_thread_fn(void *arg)
+{
+	App *a = arg;
+	static const float gains[8] = {
+		0.0f, 0.12f, 0.25f, 0.38f, 0.50f, 0.63f, 0.78f, 1.0f
+	};
+	char *path = NULL;
+	FILE *f = NULL;
+	unsigned char *data = NULL;
+	long sz = 0;
+	mp3dec_t dec;
+	mp3d_sample_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+	int dsp = -1, rate = 0, ch = 0, silent = 0, configured = 0;
+	int dsp_is_file = 0;
+	size_t pos = 0;
+
+	if (a->playing >= 0 && a->playing < a->ntracks)
+		path = strdup(a->tracks[a->playing].path);
+	f = path ? fopen(path, "rb") : NULL;
+	if (f) {
+		fseek(f, 0, SEEK_END);
+		sz = ftell(f);
+		fseek(f, 0, SEEK_SET);
+	}
+	if (!f || sz <= 0 || sz > 64 * 1024 * 1024L) {
+		if (f) fclose(f);
+		free(path);
+		a->soft_err = 1;
+		a->soft_done = 1;
+		return NULL;
+	}
+	data = malloc((size_t)sz);
+	if (!data || fread(data, 1, (size_t)sz, f) != (size_t)sz) {
+		free(data);
+		fclose(f);
+		free(path);
+		a->soft_err = 1;
+		a->soft_done = 1;
+		return NULL;
+	}
+	fclose(f);
+	free(path);
+
+	mp3dec_init(&dec);
+	while (pos < (size_t)sz && !a->soft_stop) {
+		mp3dec_frame_info_t info;
+		int samples, vol, total, i;
+		float g;
+
+		samples = mp3dec_decode_frame(&dec, data + pos,
+					      (int)((size_t)sz - pos),
+					      pcm, &info);
+		if (info.frame_bytes > 0) {
+			pos += (size_t)info.frame_bytes;
+		} else if (samples <= 0) {
+			if ((size_t)sz - pos < 4096) break;
+			pos++;
+			continue;
+		} else {
+			pos += 4;
+		}
+		if (samples <= 0) continue;
+
+		if (!configured) {
+			rate = info.hz > 0 ? info.hz : 44100;
+			ch = info.channels > 0 ? info.channels : 2;
+			configured = 1;
+			dsp = open_dsp(rate, ch, &dsp_is_file);
+			if (dsp < 0) {
+				silent = 1;
+				a->soft_silent = 1;
+			}
+		}
+		while (a->soft_paused && !a->soft_stop) usleep(10000);
+		if (a->soft_stop) break;
+
+		vol = a->soft_vol;
+		if (vol < 0) vol = 0;
+		if (vol > 7) vol = 7;
+		g = gains[vol];
+		total = samples * ch;
+		if (g != 1.0f) {
+			if (g == 0.0f) {
+				memset(pcm, 0, (size_t)total * sizeof(*pcm));
+			} else {
+				for (i = 0; i < total; i++) {
+					int v = (int)(pcm[i] * g);
+					if (v > 32767) v = 32767;
+					if (v < -32768) v = -32768;
+					pcm[i] = (mp3d_sample_t)v;
+				}
+			}
+		}
+		if (!silent && dsp >= 0) {
+			if (dsp_write_all(a, dsp, (const unsigned char *)pcm,
+					  (size_t)total * sizeof(*pcm)) < 0) {
+				close(dsp);
+				dsp = -1;
+				silent = 1;
+				a->soft_silent = 1;
+			} else if (dsp_is_file) {
+				/* keep realtime pacing for the file sink */
+				usleep((useconds_t)((double)samples * 1e6 /
+						    (double)(rate > 0 ? rate : 44100)));
+			}
+		} else {
+			/* no audio device: pace like real playback */
+			usleep((useconds_t)((double)samples * 1e6 /
+					    (double)(rate > 0 ? rate : 44100)));
+		}
+	}
+	if (dsp >= 0) close(dsp);
+	free(data);
+	a->soft_done = 1;
+	return NULL;
+}
+
+static int choose_backend(void)
+{
+	const char *bk = getenv("BL_MUSIC_BACKEND");
+	if (bk && !strcmp(bk, "soft")) return BK_SOFT;
+	if (bk && !strcmp(bk, "hw")) return BK_HW;
+	if (access("/dev/msm_mp3", R_OK | W_OK) == 0 &&
+	    access("/usr/bin/dream-mp3", X_OK) == 0)
+		return BK_HW;
+	return BK_SOFT;
+}
+
+static int start_soft(App *a)
+{
+	a->soft_stop = 0;
+	a->soft_paused = 0;
+	a->soft_done = 0;
+	a->soft_err = 0;
+	a->soft_silent = 0;
+	a->soft_vol = a->volume;
+	a->soft_running = 1;
+	a->backend = BK_SOFT;
+	if (pthread_create(&a->soft_tid, NULL, soft_thread_fn, a) != 0) {
+		a->soft_running = 0;
+		a->backend = BK_NONE;
+		snprintf(a->msg, sizeof a->msg, "pthread_create failed");
+		return -1;
+	}
+	return 0;
+}
+
 /* ---- audio backend: dream-mp3 on HTC Dream ADSP ---- */
 #define SND_SET_VOLUME _IOW('s', 3, void *)
 struct msm_snd_volume_config {
@@ -539,6 +756,15 @@ static void apply_volume_live(App *a)
 
 static void kill_child(App *a)
 {
+	if (a->backend == BK_SOFT) {
+		a->soft_stop = 1;
+		a->soft_paused = 0;
+		if (a->soft_running) {
+			pthread_join(a->soft_tid, NULL);
+			a->soft_running = 0;
+		}
+		a->backend = BK_NONE;
+	}
 	if (a->child > 0) {
 		pid_t p = a->child;
 		int st;
@@ -612,10 +838,19 @@ static void play_track(App *a, int idx)
 	a->msg[0] = '\0';
 	a->duration = mp3_duration(a->tracks[idx].path);
 	a->elapsed_base = 0;
-	if (spawn_player(a, a->tracks[idx].path) == 0) {
+	a->backend = BK_NONE;
+	if (choose_backend() == BK_HW) {
+		if (spawn_player(a, a->tracks[idx].path) == 0)
+			a->backend = BK_HW;
+		else
+			start_soft(a);
+	} else {
+		start_soft(a);
+	}
+	if (a->backend != BK_NONE && a->state != ST_PLAYING) {
 		a->state = ST_PLAYING;
 		a->play_t0 = now_mono();
-	} else {
+	} else if (a->backend == BK_NONE) {
 		a->playing = -1;
 		a->duration = 0;
 	}
@@ -625,14 +860,18 @@ static void play_track(App *a, int idx)
 static void toggle_play(App *a)
 {
 	if (a->state == ST_PLAYING) {
-		if (a->child > 0)
+		if (a->backend == BK_HW && a->child > 0)
 			kill(a->child, SIGSTOP);
+		else if (a->backend == BK_SOFT)
+			a->soft_paused = 1;
 		a->elapsed_base += now_mono() - a->play_t0;
 		a->state = ST_PAUSED;
 		snprintf(a->msg, sizeof a->msg, "Paused");
 	} else if (a->state == ST_PAUSED) {
-		if (a->child > 0)
+		if (a->backend == BK_HW && a->child > 0)
 			kill(a->child, SIGCONT);
+		else if (a->backend == BK_SOFT)
+			a->soft_paused = 0;
 		a->play_t0 = now_mono();
 		a->state = ST_PLAYING;
 		a->msg[0] = '\0';
@@ -673,7 +912,32 @@ static void poll_child(App *a)
 	int st;
 	pid_t r;
 
-	if (a->child <= 0 || a->state == ST_PAUSED) return;
+	if (a->backend == BK_SOFT && a->soft_running && a->soft_done) {
+		int err = a->soft_err;
+		int done = a->playing;
+		pthread_join(a->soft_tid, NULL);
+		a->soft_running = 0;
+		a->backend = BK_NONE;
+		a->state = ST_IDLE;
+		a->elapsed_base = 0;
+		if (err) {
+			a->playing = -1;
+			a->duration = 0;
+			snprintf(a->msg, sizeof a->msg,
+				 "Software decode failed");
+			a->need_redraw = 1;
+		} else if (done >= 0 && done + 1 < a->ntracks) {
+			play_track(a, done + 1);
+		} else {
+			a->playing = -1;
+			a->duration = 0;
+			a->msg[0] = '\0';
+			a->need_redraw = 1;
+		}
+		return;
+	}
+	if (a->backend != BK_HW || a->child <= 0 || a->state == ST_PAUSED)
+		return;
 	r = waitpid(a->child, &st, WNOHANG);
 	if (r != a->child) return;
 	a->child = -1;
@@ -1022,7 +1286,10 @@ static void redraw(App *a)
 				  ? &a->tracks[a->playing] : NULL;
 		const char *title = tr ? tr->title : "Nothing playing";
 		const char *sub = a->msg[0] ? a->msg
-				       : (tr ? tr->artist : "Pick a track below");
+				       : (a->backend == BK_SOFT && a->soft_silent
+					  ? "No /dev/dsp - silent software playback"
+					  : (tr ? tr->artist
+						: "Pick a track below"));
 		int tw = draw_text(a, a->f_title,
 				   tr ? &a->c_text : &a->c_muted,
 				   cx, title_y, cw, title);
@@ -1060,7 +1327,9 @@ static void redraw(App *a)
 				  cx, prog_y + 7, cw / 2, t1);
 			if (a->state == ST_PLAYING)
 				draw_text(a, a->f_small, &a->c_green,
-					  a->w / 2, prog_y + 7, cw / 2, "Playing");
+					  a->w / 2, prog_y + 7, cw / 2,
+					  a->backend == BK_SOFT ? "Playing (SW)"
+							       : "Playing");
 			else if (a->state == ST_PAUSED)
 				draw_text(a, a->f_small, &a->c_accent,
 					  a->w / 2, prog_y + 7, cw / 2, "Paused");
@@ -1221,7 +1490,9 @@ static void set_volume(App *a, int v)
 	if (v > 7) v = 7;
 	if (v == a->volume) return;
 	a->volume = v;
-	apply_volume_live(a);
+	a->soft_vol = v;
+	if (a->backend == BK_HW)
+		apply_volume_live(a);
 	a->need_redraw = 1;
 }
 
@@ -1451,19 +1722,33 @@ int main(int argc, char **argv)
 	a.sel = 0;
 	a.playing = -1;
 	a.child = -1;
+	a.backend = BK_NONE;
+	a.soft_vol = 5;
 	a.volume = 5;
 	a.dev = 1;
 	a.state = ST_IDLE;
 
-	for (int i = 1; i < argc; i++) {
-		if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
-			fprintf(stderr,
-				"usage: bl-music [dir-or-mp3 ...]\n"
-				"Plays MP3s via dream-mp3 on HTC Dream ADSP audio.\n"
-				"Keys: space play/pause, arrows select/seek track, "
-				"s stop, +/- volume, q quit.\n");
-			return 0;
+	{
+		int autoplay = 0, narg = 1;
+		for (int i = 1; i < argc; i++) {
+			if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
+				fprintf(stderr,
+					"usage: bl-music [--play] [dir-or-mp3 ...]\n"
+					"Plays MP3s: software minimp3 -> /dev/dsp, or\n"
+					"dream-mp3 on HTC Dream ADSP when available.\n"
+					"  --play  start playing the first track immediately\n"
+					"Keys: space play/pause, arrows select/change track, "
+					"s stop, +/- volume, q quit.\n");
+				return 0;
+			}
+			if (!strcmp(argv[i], "--play")) {
+				autoplay = 1;
+			} else {
+				argv[narg++] = argv[i];
+			}
 		}
+		argc = narg;
+		a.autoplay = autoplay;
 	}
 
 	scan_default_dirs(&a, argc, argv);
@@ -1536,6 +1821,8 @@ int main(int argc, char **argv)
 	recreate_backbuffer(&a);
 	a.need_redraw = 1;
 	a.last_elapsed_draw = -1;
+	if (a.autoplay && a.ntracks > 0)
+		play_track(&a, a.sel);
 
 	while (running) {
 		Layout L = get_layout(&a);

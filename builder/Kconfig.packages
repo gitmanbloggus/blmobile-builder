@@ -513,9 +513,10 @@ config BL_PKG_BL_MUSIC
 	  Static Xlib/Xft touch music player (runs under Xorg, including
 	  ThymeWM's offscreen X handoff). Scans ~/Music and common sdcard
 	  Music directories, plays MP3 through dream-audio's dream-mp3 on
-	  the HTC Dream ADSP, with touch scrolling, transport controls,
-	  live volume and speaker/headset toggle. On boards without the
-	  ADSP decoder the UI still runs and shows an audio-unavailable note.
+	  the HTC Dream ADSP, or software-decodes with minimp3 to OSS
+	  /dev/dsp on other boards/qemu (silent paced fallback if no DSP).
+	  Touch scrolling, transport controls, live volume and
+	  speaker/headset toggle.
 
 config BL_PKG_SUPERTUX
 	bool "supertux (SuperTux Milestone 1 / 0.1.3, scaled to the panel)"
