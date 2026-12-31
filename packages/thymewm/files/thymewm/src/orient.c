@@ -151,9 +151,9 @@ static void orient_akm_power_on(void)
     cpld_gpio_out(CPLD_LINE_I2C_PULL, 1);
     cpld_gpio_out(CPLD_LINE_COMPASS_32K, 1);
     cpld_gpio_out(CPLD_LINE_COMPASS_RST, 0);
-    orient_ms(120);
+    orient_ms(600);
     cpld_gpio_out(CPLD_LINE_COMPASS_RST, 1);
-    orient_ms(250);
+    orient_ms(1000);
 }
 
 static int orient_open_akm(int fd)
@@ -208,9 +208,14 @@ static int orient_open_i2c(enum orient_kind *kind)
         return fd;
     }
     orient_akm_power_on();
-    if (orient_open_akm(fd) == 0) {
-        *kind = ORIENT_AK8976;
-        return fd;
+    for (int attempt = 0; attempt < 6; attempt++) {
+        if (orient_open_akm(fd) == 0) {
+            *kind = ORIENT_AK8976;
+            /* Let the first conversion settle before the caller reads. */
+            orient_ms(100);
+            return fd;
+        }
+        orient_ms(150);
     }
     close(fd);
     return -1;
