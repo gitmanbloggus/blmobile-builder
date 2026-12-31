@@ -1,20 +1,21 @@
 name: wpa-supplicant
 version: 2.11
-release: 1
-desc: WPA/WPA2 supplicant, WEXT driver, internal crypto (no openssl)
+release: 2
+desc: WPA/WPA2 supplicant, nl80211 + WEXT drivers, internal crypto (no openssl)
 license: BSD-3-Clause
 arch: [armv4t, armv5te, armv6]
 source: https://w1.fi/releases/wpa_supplicant-2.11.tar.gz
 sha256: 912ea06f74e30a8e36fbb68064d6cdff218d8d591db0fc5d75dee6c81ac7fc0a
 depends: []
-makedepends: []
+makedepends: [libnl]
 build: |
   cd wpa_supplicant
   cp defconfig .config
   sed -i -e 's/^CONFIG_TLS=openssl/CONFIG_TLS=internal/' -e 's/^CONFIG_TLSV11=y/# CONFIG_TLSV11 is not set/' .config
   sed -i -e 's|^CONFIG_EAP_.*=y|# disabled for blmobile (PSK/open only)|' .config
-  sed -i -e 's/^CONFIG_WPS=y/# CONFIG_WPS is not set/' -e 's/^CONFIG_P2P=y/# CONFIG_P2P is not set/' -e 's/^CONFIG_HS20=y/# CONFIG_HS20 is not set/' -e 's/^CONFIG_WIFI_DISPLAY=y/# CONFIG_WIFI_DISPLAY is not set/' -e 's/^CONFIG_INTERWORKING=y/# CONFIG_INTERWORKING is not set/' -e 's/^CONFIG_DPP=y/# CONFIG_DPP is not set/' -e 's/^CONFIG_MACSEC=y/# CONFIG_MACSEC is not set/' -e 's/^CONFIG_SAE=y/# CONFIG_SAE is not set/' -e 's/^CONFIG_AP=y/# CONFIG_AP is not set/' -e 's/^CONFIG_DRIVER_MACSEC_LINUX=y/# CONFIG_DRIVER_MACSEC_LINUX is not set/' -e 's/^CONFIG_DRIVER_NL80211=y/# CONFIG_DRIVER_NL80211 is not set/' -e 's/^CONFIG_CTRL_IFACE_DBUS_NEW=y/# CONFIG_CTRL_IFACE_DBUS_NEW is not set/' -e 's/^CONFIG_CTRL_IFACE_DBUS=y/# CONFIG_CTRL_IFACE_DBUS is not set/' .config
+  sed -i -e 's/^CONFIG_WPS=y/# CONFIG_WPS is not set/' -e 's/^CONFIG_P2P=y/# CONFIG_P2P is not set/' -e 's/^CONFIG_HS20=y/# CONFIG_HS20 is not set/' -e 's/^CONFIG_WIFI_DISPLAY=y/# CONFIG_WIFI_DISPLAY is not set/' -e 's/^CONFIG_INTERWORKING=y/# CONFIG_INTERWORKING is not set/' -e 's/^CONFIG_DPP=y/# CONFIG_DPP is not set/' -e 's/^CONFIG_MACSEC=y/# CONFIG_MACSEC is not set/' -e 's/^CONFIG_SAE=y/# CONFIG_SAE is not set/' -e 's/^CONFIG_AP=y/# CONFIG_AP is not set/' -e 's/^CONFIG_DRIVER_MACSEC_LINUX=y/# CONFIG_DRIVER_MACSEC_LINUX is not set/' -e 's/^CONFIG_CTRL_IFACE_DBUS_NEW=y/# CONFIG_CTRL_IFACE_DBUS_NEW is not set/' -e 's/^CONFIG_CTRL_IFACE_DBUS=y/# CONFIG_CTRL_IFACE_DBUS is not set/' .config
   grep -q '^CONFIG_DRIVER_WEXT=y' .config || echo 'CONFIG_DRIVER_WEXT=y' >> .config
+  grep -q '^CONFIG_DRIVER_NL80211=y' .config || echo 'CONFIG_DRIVER_NL80211=y' >> .config
   grep -q '^CONFIG_TLS=internal' .config || echo 'CONFIG_TLS=internal' >> .config
   grep -q '^CONFIG_INTERNAL_LIBTOMMATH=y' .config || echo 'CONFIG_INTERNAL_LIBTOMMATH=y' >> .config
   # NOTE: no CFLAGS=/LDFLAGS= on the command line — this Makefile uses
