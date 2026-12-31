@@ -1,6 +1,6 @@
 name: thymewm
 version: 0.1.0
-release: 5
+release: 6
 desc: Mobile-first X11 WM + LVGL shell, themes/launcher, direct fbdev backend
 license: MIT
 arch: [armv6]

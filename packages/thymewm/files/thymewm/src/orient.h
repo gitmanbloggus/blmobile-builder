@@ -3,9 +3,9 @@
 
 #include <stdbool.h>
 
-/* Motorola Backflip orientation sensor (LIS331DLH on i2c-0 @ 0x18).
- * Reads directly through /dev/i2c-0 so it is unaffected by the IIO driver's
- * endianness/configuration state, and loads the i2c-dev module if needed. */
+/* Orientation sensors read directly through /dev/i2c-0 (loads i2c-dev if
+ * needed): Motorola Backflip LIS331DLH @ 0x18, HTC Dream AK8976A @ 0x1C
+ * (CPLD power/clock/reset driven via sysfs GPIO before probing). */
 typedef struct thyme_orient thyme_orient_t;
 
 thyme_orient_t *thyme_orient_create(void);
