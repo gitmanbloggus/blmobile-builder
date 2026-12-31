@@ -215,6 +215,27 @@ config BL_PKG_THYMEWM
 	default n
 	select BL_PKG_ST
 
+config BL_PKG_DALVIKONBLM
+	bool "dalvikonblm (Android 2.1 app runtime for ThymeWM)"
+	default n
+	select BL_PKG_ZLIB
+	select BL_PKG_MBEDTLS
+	select BL_PKG_EXPAT
+	select BL_PKG_FREETYPE
+	select BL_PKG_LIBPNG
+	select BL_PKG_LIBJPEG
+	select BL_PKG_LIBX11
+	select BL_PKG_LIBXCB
+	select BL_PKG_LIBXAU
+	select BL_PKG_LIBXDMCP
+	select BL_PKG_FONT_DEJAVU_MONO
+	help
+	  Android 2.1 (Eclair) Dalvik/Android compatibility layer (dalvikonblm):
+	  dalvikvm, AOSP 2.1 framework/Skia, and X-ThymeWM-Android APK support
+	  installed under /opt/dalvik. Fetched from the pinned git revision in
+	  packages/dalvikonblm/PKG.yml; apk-run/apk-install create and launch
+	  Android app shortcuts in ThymeWM.
+
 config BL_PKG_GTK2
 	bool "gtk2 (GTK+ 2 legacy toolkit)"
 	default n
@@ -434,15 +455,21 @@ config BL_PKG_AKM_ORIENT
 	  Needs xf86-video-msm patch 0010 and adreno130.ko with ioctl 0x81.
 	  Touch /etc/akm-orient.disable to turn it off.
 
-config BL_PKG_DREAM_MEDIA
-	bool "dream-media (HTC Dream hardware video: dream-play MP4 player, dream-vdec; Dream)"
+config BL_PKG_MEDIAPLAYER
+	bool "mediaplayer (BL-mobile full-screen media player; MSM72xx/Dream)"
 	default n
 	select BL_PKG_DREAM_AUDIO
+	select BL_PKG_LIBX11
+	select BL_PKG_LIBXFT
+	select BL_PKG_FONTCONFIG
+	select BL_PKG_FREETYPE
+	select BL_PKG_FONT_DEJAVU_MONO
 	help
-	  dream-play plays MP4/3GP (H.264 Baseline + MP3) with the H.264 decode
-	  on the ADSP VIDEOTASK, colour conversion/scaling/rotation on the MDP
-	  and audio on the ADSP MP3 decoder, synced to the audio clock.
-	  dream-vdec decodes a raw .264 (dump frames / show on fb0). No blobs.
+	  Full-screen X11/Xft media player with a double-tap status bar.  The
+	  current hardware backend is MSM72xx: MP4/3GP (H.264 Baseline + MP3)
+	  decoded on the ADSP VIDEOTASK into pmem, displayed via X11, with
+	  audio on the ADSP MP3 decoder.  Other hardware uses a UI/protocol
+	  fallback; HTTP URLs are fetched before playback.
 
 config BL_PKG_BTOP
 	bool "btop (resource monitor with Adreno 130 GPU usage; armv6)"

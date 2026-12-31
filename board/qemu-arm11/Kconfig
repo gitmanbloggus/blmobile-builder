@@ -1,0 +1,22 @@
+# Board-specific tunables for qemu-arm. Hardware truth stays in device.yml.
+
+config BL_BOARD_QEMU_MEM
+	string "QEMU RAM size (MB, passed as -m)"
+	default "128"
+	help
+	  Must fit the versatilepb emulated machine (max 256).
+	  Used by `buildctl boot qemu-arm`.
+
+config BL_BOARD_QEMU_EXTRA_ARGS
+	string "Extra qemu-system-arm arguments"
+	default ""
+	help
+	  Appended to the `buildctl boot` command line, e.g.
+	  "-net nic -net user,hostfwd=tcp::2222-:22" for SSH.
+
+config BL_BOARD_QEMU_CPU
+	string "QEMU CPU model (passed as -cpu; empty = machine default)"
+	default "arm1136"
+	help
+	  Selects the emulated ARM core. qemu-arm11 uses ARM1136 so ARMv6
+	  binaries (dalvik/Android layer) can run instead of ARM926/ARMv5TE.

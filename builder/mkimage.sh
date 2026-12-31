@@ -216,8 +216,12 @@ qemu_image() {
 	[ -f "$zimg" ] || { echo "mkimage.sh: no $zimg (run toolchain/build-kernel.sh)" >&2; return 1; }
 	"$here/mkinitramfs.sh" || return 1
 	cmdline="$(sed -n 's/^  cmdline: *"\([^"]*\)".*/\1/p' "$device" | head -n1)"
+	mem="$(sed -n 's/^CONFIG_BL_BOARD_QEMU_MEM="\(.*\)"/\1/p' "$config" 2>/dev/null | head -n1)"
+	cpu="$(sed -n 's/^CONFIG_BL_BOARD_QEMU_CPU="\(.*\)"/\1/p' "$config" 2>/dev/null | head -n1)"
+	[ -n "$mem" ] || mem=128
+	cpuarg=""; [ -n "$cpu" ] && cpuarg="-cpu $cpu"
 	echo "-- qemu ready: $out/zImage + $out/initramfs.cpio.gz"
-	echo "-- run: qemu-system-arm -M versatilepb -m 128 -kernel $out/zImage -initrd $out/initramfs.cpio.gz -sd $out/full.img -append \"$cmdline\" -nographic"
+	echo "-- run: qemu-system-arm -M versatilepb $cpuarg -m $mem -kernel $out/zImage -initrd $out/initramfs.cpio.gz -sd $out/full.img -append \"$cmdline\" -nographic"
 }
 
 if [ "$method" = "sd-boot" ]; then

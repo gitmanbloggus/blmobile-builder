@@ -95,6 +95,11 @@ typedef void (*thyme_fbdev_theme_switch_fn)(void *userdata, const char *theme_di
 void thyme_fbdev_set_theme_switch_handler(thyme_fbdev_t *fb,
                                           thyme_fbdev_theme_switch_fn cb,
                                           void *userdata);
+/* Reload the app catalogue (e.g. after installing a .desktop shortcut). */
+typedef void (*thyme_fbdev_apps_reload_fn)(void *userdata);
+void thyme_fbdev_set_apps_reload_handler(thyme_fbdev_t *fb,
+                                         thyme_fbdev_apps_reload_fn cb,
+                                         void *userdata);
 /* Called after the display rotation changes at runtime; the shell must be
  * rebuilt for the new logical resolution. */
 typedef void (*thyme_fbdev_rotation_fn)(void *userdata, int rotation_deg);
@@ -108,6 +113,7 @@ void thyme_fbdev_retarget_theme(thyme_fbdev_t *fb, const thyme_theme_t *theme);
 void thyme_fbdev_open_app(thyme_fbdev_t *fb, const thyme_app_t *app);
 /* Forward Thyme's on-screen keyboard input to the active X11 app. */
 void thyme_fbdev_app_key(thyme_fbdev_t *fb, thyme_ui_key_t key, const char *text);
+void thyme_fbdev_app_menu(thyme_fbdev_t *fb);
 void thyme_fbdev_show_home(thyme_fbdev_t *fb);
 void thyme_fbdev_back(thyme_fbdev_t *fb);
 void thyme_fbdev_note_recent(thyme_fbdev_t *fb, const thyme_app_t *app);

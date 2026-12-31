@@ -25,7 +25,10 @@ typedef struct {
     const char *server_cmd;
     int width;
     int height;
-    int startup_timeout_ms; /* 0 -> 5000 */
+    int screen_width;        /* full panel size (for child media surfaces) */
+    int screen_height;
+    int startup_timeout_ms;  /* 0 -> 5000 */
+    bool direct;             /* render into shared-memory texture (no X11) */
 } thyme_xhandoff_config_t;
 
 /*
@@ -53,5 +56,11 @@ void thyme_xhandoff_text(thyme_xhandoff_t *xh, const char *text);
 
 /* Ask the app's top-level window to close via WM_DELETE_WINDOW. */
 void thyme_xhandoff_request_close(thyme_xhandoff_t *xh);
+
+/* Direct shared-memory surface helpers (return NULL/false for X11 handoff). */
+uint8_t *thyme_xhandoff_direct_pixels(thyme_xhandoff_t *xh);
+bool thyme_xhandoff_take_keyboard_request(thyme_xhandoff_t *xh, bool *wanted);
+bool thyme_xhandoff_keyboard_wanted(const thyme_xhandoff_t *xh, bool *wanted);
+void thyme_xhandoff_app_menu(thyme_xhandoff_t *xh);
 
 #endif /* THYMEWM_XHANDOFF_H */

@@ -72,6 +72,7 @@ set(THYMEWM_SOURCES
     src/widgets.c
     src/wm.c
     src/xhandoff.c
+    src/media_overlay.c
 )
 
 add_executable(thymewm ${THYMEWM_SOURCES})

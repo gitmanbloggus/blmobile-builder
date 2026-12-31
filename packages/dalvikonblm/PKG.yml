@@ -1,0 +1,69 @@
+name: dalvikonblm
+version: 0.1.0
+release: 1
+desc: Android 2.1 (Eclair) Dalvik/Android runtime compatibility layer for ThymeWM
+license: Apache-2.0
+arch: [armv6]
+source: git+https://github.com/gitmanbloggus/dalvikonblm.git
+rev: 4446335de94f1324fb6f7615f8ad19b01c6028b9
+depends: [musl, zlib, mbedtls, expat, freetype, libpng, libjpeg, libx11, libxcb, libxau, libxdmcp, font-dejavu-mono]
+makedepends: []
+# Builds the AOSP 2.1 native runtime/Dalvik/framework jars from the pinned
+# dalvikonblm git revision, plus the APK runner/installer jars.  Installs a
+# self-contained /opt/dalvik used by ThymeWM's X-ThymeWM-Android apps.
+build: |
+  export BLM_TOOLCHAIN_PREFIX="$(cd "$SYSROOT/.." && pwd)"
+  export BLM_SYSROOT="$OVERLAY/usr"
+  javac_bin="${JAVAC:-}"
+  if [ -z "$javac_bin" ]; then
+    if [ -x /usr/lib/jvm/java-17-openjdk/bin/javac ]; then
+      javac_bin=/usr/lib/jvm/java-17-openjdk/bin/javac
+    else
+      javac_bin=javac
+    fi
+  fi
+  d8="${D8:-}"; aidl="${AIDL:-}"; aapt="${AAPT:-}"
+  for base in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" "$HOME/Android/Sdk" "$BLROOT/../n900-fixup/android-sdk"; do
+    [ -n "$base" ] || continue
+    if [ -z "$d8" ]; then
+      for c in "$base"/android-11/d8 "$base"/build-tools/*/d8; do
+        [ -x "$c" ] && { d8="$c"; break; }
+      done
+    fi
+  done
+  # Prefer the Android 1.6 aidl/aapt: the AOSP 2.1 framework has AIDL
+  # declarations (ParcelFileDescriptor) that modern aidl rejects.
+  for base in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" "$HOME/Android/Sdk" "$BLROOT/../n900-fixup/android-sdk"; do
+    [ -n "$base" ] || continue
+    if [ -z "$aidl" ] && [ -x "$base/android-1.6_r03-linux/tools/aidl" ]; then
+      aidl="$base/android-1.6_r03-linux/tools/aidl"
+    fi
+    if [ -z "$aapt" ] && [ -x "$base/android-1.6_r03-linux/tools/aapt" ]; then
+      aapt="$base/android-1.6_r03-linux/tools/aapt"
+    fi
+  done
+  for base in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" "$HOME/Android/Sdk" "$BLROOT/../n900-fixup/android-sdk"; do
+    [ -n "$base" ] || continue
+    if [ -z "$aidl" ]; then
+      for c in "$base"/build-tools/*/aidl; do
+        [ -x "$c" ] && { aidl="$c"; break; }
+      done
+    fi
+    if [ -z "$aapt" ]; then
+      for c in "$base"/build-tools/*/aapt; do
+        [ -x "$c" ] && { aapt="$c"; break; }
+      done
+    fi
+  done
+  [ -n "$d8" ] || d8="$(command -v d8 2>/dev/null || true)"
+  [ -n "$aidl" ] || aidl="$(command -v aidl 2>/dev/null || true)"
+  [ -n "$aapt" ] || aapt="$(command -v aapt 2>/dev/null || true)"
+  [ -n "$d8" ] && [ -x "$d8" ] || { echo "dalvikonblm: d8 not found (set D8 or ANDROID_SDK_ROOT)" >&2; exit 1; }
+  [ -n "$aidl" ] && [ -x "$aidl" ] || { echo "dalvikonblm: aidl not found (set AIDL or ANDROID_SDK_ROOT)" >&2; exit 1; }
+  [ -n "$aapt" ] && [ -x "$aapt" ] || { echo "dalvikonblm: aapt not found (set AAPT or ANDROID_SDK_ROOT)" >&2; exit 1; }
+  export JAVAC="$javac_bin" D8="$d8" AIDL="$aidl" AAPT="$aapt"
+  ./build-release.sh
+  ls -lh build/dalvikvm build/framework.jar build/apk_runner.jar
+package: |
+  ./tools/install-runtime.sh "$PKGDIR"
+size_budget_kb: 32768

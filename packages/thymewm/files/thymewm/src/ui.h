@@ -64,6 +64,7 @@ typedef struct {
     /* Forward text/key input from Thyme's on-screen keyboard to the active
      * X11 app (direct-fb handoff). */
     void (*app_key)(void *userdata, thyme_ui_key_t key, const char *text);
+    void (*menu)(void *userdata);
 } thyme_ui_actions_t;
 
 /*
@@ -78,6 +79,10 @@ thyme_ui_t *thyme_ui_create(const thyme_theme_t *theme, const thyme_apps_t *apps
 void thyme_ui_set_active(thyme_ui_t *ui, const char *title);
 /* Activate an external app surface; full screen apps also cover status + nav bars. */
 void thyme_ui_set_active_fullscreen(thyme_ui_t *ui, const char *title, bool fullscreen);
+/* Temporarily reveal the shell status bar and enabled nav bar above a fullscreen app. */
+void thyme_ui_set_fullscreen_chrome(thyme_ui_t *ui, bool visible);
+/* Signal from an app (Android layer) to show/hide the on-screen keyboard. */
+void thyme_ui_app_keyboard(thyme_ui_t *ui, bool show);
 
 /* Show the ICS-style task manager over the launcher. */
 void thyme_ui_show_recents(thyme_ui_t *ui, const thyme_task_t *tasks, int count);

@@ -1,0 +1,21 @@
+codename: qemu-arm11
+marketing_name: QEMU versatilepb (emulated ARM1136 / ARM11)
+soc: versatile-pb
+arch: armv6
+ram_mb: 192
+kernel:
+  ref: versatile-2.6.32
+  defconfig: versatile_defconfig
+  fragment: toolchain/configs/versatile-qemu-arm11.config
+  cmdline: "console=ttyAMA0,115200n8 root=/dev/mmcblk0p3 rootdelay=2"
+boot:
+  method: qemu
+  base: "0x10008000"
+  pagesize: 2048
+partitions:
+  boot: { size_mb: 4 }
+  system: { size_mb: 512 }
+display: { width: 640, height: 480, panel: pl110-clcd }
+input: [ps2-keyboard, ps2-mouse]
+serial: ttyAMA0
+blobs: []

@@ -281,17 +281,20 @@ cmd_boot() {
 		cmdline="$(sed -n 's/^  cmdline: *"\([^"]*\)".*/\1/p' "$ROOT/board/$BOARD/device.yml" | head -n1)"
 		cfg="$BUILDER/.config"
 		mem="$(sed -n 's/^CONFIG_BL_BOARD_QEMU_MEM="\(.*\)"/\1/p' "$cfg" 2>/dev/null | head -n1)"
+		cpu="$(sed -n 's/^CONFIG_BL_BOARD_QEMU_CPU="\(.*\)"/\1/p' "$cfg" 2>/dev/null | head -n1)"
 		extra="$(sed -n 's/^CONFIG_BL_BOARD_QEMU_EXTRA_ARGS="\(.*\)"/\1/p' "$cfg" 2>/dev/null | head -n1)"
 		[ -n "$mem" ] || mem=128
+		cpuarg=""
+		[ -n "$cpu" ] && cpuarg="-cpu $cpu"
 		# shellcheck disable=SC2086
 		echo "buildctl: booting $OUT in qemu-system-arm (Ctrl-A X to quit)"
 		if [ -f "$OUT/full.img" ]; then
-			exec qemu-system-arm -M versatilepb -m "$mem" -kernel "$OUT/zImage" \
+			exec qemu-system-arm -M versatilepb $cpuarg -m "$mem" -kernel "$OUT/zImage" \
 				-initrd "$OUT/initramfs.cpio.gz" -sd "$OUT/full.img" \
 				-append "$cmdline" -nographic $extra
 		else
 			echo "buildctl: note: no $OUT/full.img (SD_IMG off?) — root mounts will fail, initramfs shell only" >&2
-			exec qemu-system-arm -M versatilepb -m "$mem" -kernel "$OUT/zImage" \
+			exec qemu-system-arm -M versatilepb $cpuarg -m "$mem" -kernel "$OUT/zImage" \
 				-initrd "$OUT/initramfs.cpio.gz" \
 				-append "$cmdline" -nographic $extra
 		fi

@@ -46,6 +46,7 @@ fi
 				-f /var/log/wpa_supplicant.log 2>>"$LOG"
 			if command -v udhcpc >/dev/null 2>&1; then
 				udhcpc -b -i wlan0 -p /run/udhcpc.wlan0.pid \
+					-s /etc/udhcpc.script \
 					>>"$LOG" 2>&1 || true
 			fi
 		fi

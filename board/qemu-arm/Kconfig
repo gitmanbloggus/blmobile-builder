@@ -13,3 +13,10 @@ config BL_BOARD_QEMU_EXTRA_ARGS
 	help
 	  Appended to the `buildctl boot` command line, e.g.
 	  "-net nic -net user,hostfwd=tcp::2222-:22" for SSH.
+
+config BL_BOARD_QEMU_CPU
+	string "QEMU CPU model (passed as -cpu; empty = machine default)"
+	default ""
+	help
+	  Selects the emulated ARM core; leave empty for the versatilepb
+	  machine default (ARM926EJ-S). Set arm1136 for an ARM11 target.

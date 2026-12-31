@@ -97,9 +97,39 @@ label: dos
 ,${SIZE_P2}M,83
 ,,83
 EOF2
-	disk="$(losetup -f --show -P "$img")"
-	cleanup="$disk"
-	echo "-- loop: $disk <- $img"
+	if loopdev="$(losetup -f --show -P "$img" 2>/dev/null)"; then
+		disk="$loopdev"
+		cleanup="$disk"
+		echo "-- loop: $disk <- $img"
+	else
+		# Unprivileged image build: write filesystems at partition offsets
+		# directly (mkfs.fat --offset, mke2fs -E offset / -d), no loop/mount.
+		echo "-- no loop access; building image with offset mkfs (rootless)"
+		total_sectors=$((size_mb * 2048))
+		p1_start=2048
+		p1_size=$((SIZE_P1 * 2048))
+		p2_start=$((p1_start + p1_size))
+		p2_size=$((SIZE_P2 * 2048))
+		p3_start=$((p2_start + p2_size))
+		p3_size=$((total_sectors - p3_start))
+		mkfs.vfat -F 32 -n "BL-SD" --offset="$p1_start" "$img" $((p1_size / 2)) >/dev/null
+		mke2fs -q -t ext3 -L "BL-APPS" -E offset=$((p2_start * 512)) -F "$img" $((p2_size / 2))
+		mnt="$(mktemp -d "${TMPDIR:-/tmp}/blm-sd.XXXXXX")"
+		# fakeroot lets tar restore root:root ownership and lets mke2fs -d
+		# record those numeric owners without real root privileges.
+		if command -v fakeroot >/dev/null 2>&1; then
+			fakeroot -- sh -c 'tar -xzf "$1" -C "$2" --strip-components=1 --numeric-owner && mke2fs -q -t ext3 -L BL-ROOT -E offset=$3 -d "$2" -F "$4" $5' sh "$tarball" "$mnt" "$((p3_start * 512))" "$img" "$((p3_size / 2))"
+		else
+			tar -xzf "$tarball" -C "$mnt" --strip-components=1 --numeric-owner
+			mke2fs -q -t ext3 -L "BL-ROOT" -E offset=$((p3_start * 512)) -d "$mnt" -F "$img" $((p3_size / 2))
+		fi
+		rm -rf "$mnt"
+		if [ -n "$bootfiles" ] || [ -n "$uboot_bootimg" ]; then
+			echo "mk-sd.sh: WARNING: rootless image mode cannot populate p1 FAT32 (bootfiles/uboot); mount full.img with root to add them" >&2
+		fi
+		echo "OK: $img"
+		exit 0
+	fi
 fi
 
 p1="$(part "$disk" 1)"; p2="$(part "$disk" 2)"; p3="$(part "$disk" 3)"

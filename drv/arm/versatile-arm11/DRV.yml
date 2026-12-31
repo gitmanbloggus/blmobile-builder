@@ -1,0 +1,12 @@
+name: versatile-arm11
+type: patch-series
+kernels: [2.6.32]
+boards: [qemu-arm11]
+config: ""
+build: {}
+ram_cost_kb: 0
+provenance: allow the 2.6.32 Versatile/PB board to be built with ARMv6 CPU support (ARM1136 on qemu -cpu arm1136)
+note: |
+  Versatile/PB in 2.6.32 hard-selects CPU_ARM926T, and the CPU_V6 Kconfig
+  prompt is hidden for ARCH_VERSATILE.  Make CPU_V6 selectable on Versatile
+  and let the platform's ARM926 select depend on !CPU_V6.

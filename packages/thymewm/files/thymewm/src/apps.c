@@ -591,6 +591,7 @@ static bool load_desktop_file(const char *path, const char *id, thyme_app_t *app
     char nodisplay_s[8] = "false";
     char hidden_s[8] = "false";
     char fullscreen_s[8] = "false";
+    char android_s[8] = "false";
     bool has_fullscreen_key = false;
 
     char line[1024];
@@ -618,6 +619,9 @@ static bool load_desktop_file(const char *path, const char *id, thyme_app_t *app
         else if (strcmp(key, "X-ThymeWM-Fullscreen") == 0) {
             copy_str(fullscreen_s, sizeof(fullscreen_s), val);
             has_fullscreen_key = true;
+        }
+        else if (strcmp(key, "X-ThymeWM-Android") == 0) {
+            copy_str(android_s, sizeof(android_s), val);
         }
     }
     fclose(f);
@@ -648,6 +652,7 @@ static bool load_desktop_file(const char *path, const char *id, thyme_app_t *app
     app->has_desktop = true;
     app->has_fullscreen = has_fullscreen_key;
     app->fullscreen = has_fullscreen_key && strcasecmp(fullscreen_s, "true") == 0;
+    app->android_app = strcasecmp(android_s, "true") == 0;
     return true;
 }
 
@@ -792,6 +797,7 @@ bool thyme_apps_load_full(const char *path, thyme_apps_t *out, char *err, size_t
                 merged.fullscreen = desk.apps[di].fullscreen;
                 merged.has_fullscreen = desk.apps[di].has_fullscreen;
             }
+            if (desk.apps[di].android_app) merged.android_app = true;
         }
         out->apps[out->count++] = merged;
     }
@@ -990,6 +996,7 @@ bool thyme_apps_create_desktop(thyme_app_t *app, char *out_path, size_t out_cap,
     if (app->icon[0]) fprintf(f, "Icon=%s\n", app->icon);
     fputs("Terminal=false\n", f);
     fprintf(f, "X-ThymeWM-Fullscreen=%s\n", app->fullscreen ? "true" : "false");
+    if (app->android_app) fprintf(f, "X-ThymeWM-Android=true\n");
     if (fclose(f) != 0) {
         remove(tmp);
         return fail(err, err_size, "cannot close %s: %s", tmp, strerror(errno));

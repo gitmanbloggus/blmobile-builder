@@ -47,6 +47,8 @@ typedef struct {
     bool virtual_nav;   /* Android-style Back/Home/Recents bar, default off */
     bool wifi;          /* persisted Wi-Fi interface preference */
     bool bluetooth;     /* persisted Bluetooth preference */
+    bool wifi_configured;      /* settings.conf explicitly carries wifi= */
+    bool bluetooth_configured; /* settings.conf explicitly carries bluetooth= */
     int volume;         /* 0-100, -1 = leave hardware default */
     int brightness;     /* 0-100, -1 = leave hardware default */
     char wallpaper[THYME_WALLPAPER_SRC_MAX]; /* "", "theme:<dir>" or "file:<path>" */

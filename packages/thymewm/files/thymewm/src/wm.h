@@ -35,6 +35,8 @@ void thyme_wm_request_stop(thyme_wm_t *wm);
  * handler from its own loop (never from inside an LVGL event callback). */
 typedef void (*thyme_theme_switch_fn)(void *userdata, const char *theme_dir);
 void thyme_wm_set_theme_switch_handler(thyme_wm_t *wm, thyme_theme_switch_fn cb, void *userdata);
+typedef void (*thyme_wm_apps_reload_fn)(void *userdata);
+void thyme_wm_set_apps_reload_handler(thyme_wm_t *wm, thyme_wm_apps_reload_fn cb, void *userdata);
 void thyme_wm_queue_theme_switch(thyme_wm_t *wm, const char *theme_dir);
 /* Point the WM at the new theme and re-fit clients/overlay/EWMH. The caller
  * owns the storage and must keep it alive until the next retarget. */
@@ -43,6 +45,7 @@ void thyme_wm_retarget_theme(thyme_wm_t *wm, const thyme_theme_t *theme);
 void thyme_wm_toggle_recents(thyme_wm_t *wm);
 void thyme_wm_close_recents(thyme_wm_t *wm);
 void thyme_wm_back(thyme_wm_t *wm);
+void thyme_wm_app_menu(thyme_wm_t *wm);
 
 /* Settings app: raw X keycode capture for physical buttons. */
 void thyme_wm_begin_key_capture(thyme_wm_t *wm, int action);

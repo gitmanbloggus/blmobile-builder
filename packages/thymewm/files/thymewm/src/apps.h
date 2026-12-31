@@ -10,7 +10,7 @@
 #define THYME_APP_ID_MAX 32
 #define THYME_APP_NAME_MAX 40
 #define THYME_APP_GLYPH_MAX 12
-#define THYME_APP_ICON_MAX 24
+#define THYME_APP_ICON_MAX 128
 #define THYME_APP_EXEC_MAX 8
 #define THYME_APP_ARG_MAX 96
 #define THYME_APP_ICON_PATH_MAX 512
@@ -26,6 +26,7 @@ typedef struct {
     bool has_desktop;   /* backed by a .desktop file */
     bool fullscreen;    /* true = full-screen (status bar hidden), false = with status bar */
     bool has_fullscreen;
+    bool android_app;   /* X-ThymeWM-Android: direct LVGL texture surface */
     char exec[THYME_APP_EXEC_MAX][THYME_APP_ARG_MAX];
     int argc;
     bool has_color;

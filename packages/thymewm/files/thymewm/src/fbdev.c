@@ -32,6 +32,9 @@
 #include "lvgl.h"
 #include "orient.h"
 #include "xhandoff.h"
+#include "media_overlay.h"
+
+extern volatile sig_atomic_t g_thymewm_reload_apps;
 
 #define FB_KEY_QUEUE 32
 #define FB_HOME_HOLD_MS 450U
@@ -42,6 +45,7 @@ typedef struct {
     const thyme_app_t *app;
     thyme_xhandoff_t *xh;
     uint8_t *pixels;
+    bool direct_pixels;
     lv_image_dsc_t dsc;
     int x, y, w, h;
     bool fullscreen;
@@ -109,12 +113,18 @@ struct thyme_fbdev {
     /* Physical buttons + Settings. */
     thyme_keymap_t keymap;
     bool virtual_nav;
+    bool home_key_down;
+    bool home_key_triggered;
+    uint64_t home_key_deadline_ms;
+    uint16_t home_keycode;
 
     /* Deferred theme switch requested by the carousel. */
     bool theme_switch_pending;
     char pending_theme_dir[THYME_THEME_PATH_MAX];
     thyme_fbdev_theme_switch_fn theme_switch_cb;
     void *theme_switch_ud;
+    thyme_fbdev_apps_reload_fn apps_reload_cb;
+    void *apps_reload_ud;
 
     /* Deferred Xorg app handoff. */
     const thyme_app_t *pending_app;
@@ -134,11 +144,25 @@ struct thyme_fbdev {
     lv_obj_t *app_img;
     lv_image_dsc_t app_dsc;
     uint8_t *app_pixels;
+    bool app_pixels_direct;
     int app_x, app_y, app_w, app_h;
     bool app_active;
     bool app_fullscreen;
     bool app_touch_inside;
     bool ui_touch_inside;
+    bool tap_down;
+    uint64_t last_tap_ms;
+    int last_tap_x, last_tap_y;
+    uint64_t chrome_overlay_until_ms;
+    bool chrome_overlay_visible;
+
+    /* Fullscreen shared-memory media overlay (external mediaplayer). */
+    thyme_media_overlay_t *overlay;
+    lv_obj_t *overlay_img;
+    lv_image_dsc_t overlay_dsc;
+    bool overlay_active;
+    uint32_t overlay_last_frame;
+    uint64_t overlay_next_scan_ms;
 
     /* Console takeover / blank prevention. */
     bool console_done;
@@ -410,6 +434,15 @@ static void fb_finish_key_capture(thyme_fbdev_t *fb, uint16_t linux_code,
     if (fb->ui) thyme_ui_key_capture_result(fb->ui, action, label, true);
 }
 
+static void fb_tick_home_hold(thyme_fbdev_t *fb)
+{
+    if (!fb || !fb->home_key_down || fb->home_key_triggered) return;
+    if (monotonic_ms() >= fb->home_key_deadline_ms) {
+        fb->home_key_triggered = true;
+        thyme_fbdev_toggle_recents(fb);
+    }
+}
+
 static void fb_process_keys(thyme_fbdev_t *fb)
 {
     uint16_t code;
@@ -422,14 +455,28 @@ static void fb_process_keys(thyme_fbdev_t *fb)
         }
         int action = thyme_keymap_action_for(&fb->keymap, (KeyCode)(code + 8U));
         if (!down) {
+            if (action == THYME_ACTION_HOME) {
+                if (fb->home_key_down && code == fb->home_keycode)
+                    fb->home_key_down = false;
+                continue;
+            }
             /* Forward releases of unmapped keys to a focused Xorg app so it
              * sees the full press/release pair (especially modifiers). */
-            if (action < 0 && fb->app_active && fb->xh) {
+            if (action < 0 && fb->app_active && fb->overlay_active && fb->overlay) {
+                thyme_media_overlay_key(fb->overlay, (int)code, false);
+            } else if (action < 0 && fb->app_active && fb->xh) {
                 thyme_xhandoff_key(fb->xh, (int)code, false);
             }
             continue;
         }
         if (action == THYME_ACTION_HOME) {
+            if (fb->home_key_down) continue; /* auto-repeat while held */
+            fb->home_key_down = true;
+            fb->home_key_triggered = false;
+            fb->home_keycode = code;
+            fb->home_key_deadline_ms = monotonic_ms() + FB_HOME_HOLD_MS;
+            /* Short press goes home immediately; holding past the deadline
+             * opens the task manager (recents). */
             thyme_fbdev_show_home(fb);
             continue;
         }
@@ -438,7 +485,7 @@ static void fb_process_keys(thyme_fbdev_t *fb)
             continue;
         }
         if (action == THYME_ACTION_MENU) {
-            thyme_fbdev_toggle_recents(fb);
+            thyme_fbdev_app_menu(fb);
             continue;
         }
         if (action == THYME_ACTION_VOLUME_UP) {
@@ -455,6 +502,10 @@ static void fb_process_keys(thyme_fbdev_t *fb)
         }
         if (action == THYME_ACTION_POWER) {
             if (fb->ui) thyme_ui_power_key(fb->ui);
+            continue;
+        }
+        if (fb->app_active && fb->overlay_active && fb->overlay) {
+            thyme_media_overlay_key(fb->overlay, (int)code, true);
             continue;
         }
         if (fb->app_active && fb->xh) {
@@ -532,21 +583,140 @@ static bool fb_app_attach_image(thyme_fbdev_t *fb)
     return true;
 }
 
+static void fb_app_keyboard_sync(thyme_fbdev_t *fb)
+{
+    if (!fb || !fb->ui) return;
+    bool wanted = false;
+    if (fb->overlay_active) {
+        wanted = false;
+    } else if (fb->xh && thyme_xhandoff_keyboard_wanted(fb->xh, &wanted)) {
+        /* wanted filled */
+    } else {
+        wanted = false;
+    }
+    thyme_ui_app_keyboard(fb->ui, wanted);
+}
+
+static void fb_overlay_ui_close(thyme_fbdev_t *fb, bool restore_ui)
+{
+    if (!fb) return;
+    bool was = fb->overlay_active;
+    if (fb->overlay_img) {
+        lv_obj_delete(fb->overlay_img);
+        fb->overlay_img = NULL;
+    }
+    memset(&fb->overlay_dsc, 0, sizeof(fb->overlay_dsc));
+    if (fb->overlay && thyme_media_overlay_active(fb->overlay))
+        thyme_media_overlay_close(fb->overlay);
+    fb->overlay_active = false;
+    fb->overlay_last_frame = 0;
+    if (!was) return;
+    fb->chrome_overlay_until_ms = 0;
+    fb->chrome_overlay_visible = false;
+    if (restore_ui && fb->ui) {
+        if (fb->app_active && fb->app_current) {
+            thyme_ui_set_active_fullscreen(fb->ui, fb->app_current->name,
+                                           fb->app_fullscreen);
+            fb_app_keyboard_sync(fb);
+        } else {
+            thyme_ui_set_active(fb->ui, NULL);
+        }
+        lv_obj_t *scr = lv_screen_active();
+        if (scr) lv_obj_invalidate(scr);
+    }
+}
+
+static void fb_overlay_begin(thyme_fbdev_t *fb)
+{
+    if (!fb || !fb->overlay || !thyme_media_overlay_active(fb->overlay)) return;
+    int w = thyme_media_overlay_width(fb->overlay);
+    int h = thyme_media_overlay_height(fb->overlay);
+    uint8_t *pixels = thyme_media_overlay_pixels(fb->overlay);
+    if (w <= 0 || h <= 0 || !pixels) {
+        thyme_media_overlay_close(fb->overlay);
+        return;
+    }
+    memset(&fb->overlay_dsc, 0, sizeof(fb->overlay_dsc));
+    fb->overlay_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    fb->overlay_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    fb->overlay_dsc.header.w = (uint32_t)w;
+    fb->overlay_dsc.header.h = (uint32_t)h;
+    fb->overlay_dsc.header.stride = (uint32_t)(w * 2);
+    fb->overlay_dsc.data_size = (uint32_t)((size_t)w * (size_t)h * 2U);
+    fb->overlay_dsc.data = pixels;
+    lv_obj_t *img = lv_image_create(lv_screen_active());
+    if (!img) {
+        thyme_media_overlay_close(fb->overlay);
+        return;
+    }
+    fb->overlay_img = img;
+    lv_image_set_src(img, &fb->overlay_dsc);
+    lv_obj_set_pos(img, 0, 0);
+    lv_obj_set_size(img, fb->width, fb->height);
+    lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH);
+    lv_obj_set_clickable(img, false);
+    lv_obj_set_scrollable(img, false);
+    lv_obj_move_foreground(img);
+    fb->overlay_active = true;
+    fb->overlay_last_frame = thyme_media_overlay_frame_seq(fb->overlay);
+    fb->chrome_overlay_until_ms = 0;
+    fb->chrome_overlay_visible = false;
+    fb->app_touch_inside = false;
+    fb->ui_touch_inside = false;
+    fb->tap_down = false;
+    if (fb->ui) {
+        thyme_ui_set_active_fullscreen(fb->ui, "MediaPlayer", true);
+        fb_app_keyboard_sync(fb);
+    }
+    THYME_LOG_INFO("fbdev: media overlay active %dx%d", w, h);
+}
+
+static void fb_overlay_poll(thyme_fbdev_t *fb, uint64_t now)
+{
+    if (!fb || !fb->overlay) return;
+    if (!fb->overlay_active) {
+        if (!fb->app_active || !fb->app_current || !fb->app_current->android_app ||
+            !fb->xh)
+            return;
+        if (now < fb->overlay_next_scan_ms) return;
+        fb->overlay_next_scan_ms = now + 120U;
+        if (thyme_media_overlay_try_open(fb->overlay))
+            fb_overlay_begin(fb);
+        return;
+    }
+    if (!thyme_media_overlay_alive(fb->overlay)) {
+        THYME_LOG_INFO("fbdev: media overlay ended");
+        fb_overlay_ui_close(fb, true);
+        return;
+    }
+    uint32_t seq = thyme_media_overlay_frame_seq(fb->overlay);
+    if (seq != fb->overlay_last_frame) {
+        fb->overlay_last_frame = seq;
+        if (fb->overlay_img) lv_obj_invalidate(fb->overlay_img);
+    }
+}
+
 static void fb_app_end(thyme_fbdev_t *fb)
 {
     if (!fb) return;
+    fb_overlay_ui_close(fb, false);
     if (fb->app_img) {
         lv_obj_delete(fb->app_img);
         fb->app_img = NULL;
     }
-    free(fb->app_pixels);
+    if (!fb->app_pixels_direct) free(fb->app_pixels);
     fb->app_pixels = NULL;
+    fb->app_pixels_direct = false;
     memset(&fb->app_dsc, 0, sizeof(fb->app_dsc));
     fb->app_current = NULL;
     fb->app_active = false;
     fb->app_fullscreen = false;
     fb->app_touch_inside = false;
     fb->ui_touch_inside = false;
+    fb->tap_down = false;
+    fb->last_tap_ms = 0;
+    fb->chrome_overlay_until_ms = 0;
+    fb->chrome_overlay_visible = false;
     fb->app_w = fb->app_h = 0;
     if (fb->ui) {
         thyme_ui_hide_app_placeholder(fb->ui);
@@ -559,6 +729,7 @@ static void fb_app_end(thyme_fbdev_t *fb)
 static void fb_end_handoff(thyme_fbdev_t *fb)
 {
     if (!fb) return;
+    fb_overlay_ui_close(fb, false);
     if (fb->xh) {
         thyme_xhandoff_destroy(fb->xh);
         fb->xh = NULL;
@@ -576,7 +747,7 @@ static void fb_bg_clear_app(fb_bg_task_t *t)
         thyme_xhandoff_destroy(t->xh);
         t->xh = NULL;
     }
-    free(t->pixels);
+    if (!t->direct_pixels) free(t->pixels);
     memset(t, 0, sizeof(*t));
 }
 
@@ -639,6 +810,7 @@ static void fb_bg_push_active(thyme_fbdev_t *fb)
     t->app = fb->app_current;
     t->xh = fb->xh;
     t->pixels = fb->app_pixels;
+    t->direct_pixels = fb->app_pixels_direct;
     t->dsc = fb->app_dsc;
     t->x = fb->app_x;
     t->y = fb->app_y;
@@ -650,6 +822,7 @@ static void fb_bg_push_active(thyme_fbdev_t *fb)
     lv_obj_delete(fb->app_img);
     fb->app_img = NULL;
     fb->app_pixels = NULL;
+    fb->app_pixels_direct = false;
     fb->xh = NULL;
     fb->app_current = NULL;
     memset(&fb->app_dsc, 0, sizeof(fb->app_dsc));
@@ -657,6 +830,10 @@ static void fb_bg_push_active(thyme_fbdev_t *fb)
     fb->app_fullscreen = false;
     fb->app_touch_inside = false;
     fb->ui_touch_inside = false;
+    fb->tap_down = false;
+    fb->last_tap_ms = 0;
+    fb->chrome_overlay_until_ms = 0;
+    fb->chrome_overlay_visible = false;
     fb->app_w = fb->app_h = 0;
     if (fb->ui) {
         thyme_ui_hide_app_placeholder(fb->ui);
@@ -669,6 +846,7 @@ static void fb_bg_push_active(thyme_fbdev_t *fb)
 static void fb_suspend_active(thyme_fbdev_t *fb)
 {
     if (!fb) return;
+    fb_overlay_ui_close(fb, false);
     fb->pending_app = NULL;
     fb->handoff_pending = false;
     if (fb->app_active && fb->xh && fb->app_current && fb->app_pixels &&
@@ -690,6 +868,7 @@ static bool fb_bg_resume(thyme_fbdev_t *fb, int slot)
     fb->app_current = t->app;
     fb->xh = t->xh;
     fb->app_pixels = t->pixels;
+    fb->app_pixels_direct = t->direct_pixels;
     fb->app_dsc = t->dsc;
     fb->app_x = t->x;
     fb->app_y = t->y;
@@ -701,14 +880,16 @@ static bool fb_bg_resume(thyme_fbdev_t *fb, int slot)
     fb->ui_touch_inside = false;
     t->xh = NULL;
     t->pixels = NULL;
+    t->direct_pixels = false;
     memset(t, 0, sizeof(*t));
     if (!fb_app_attach_image(fb)) {
         if (fb->xh) {
             thyme_xhandoff_destroy(fb->xh);
             fb->xh = NULL;
         }
-        free(fb->app_pixels);
+        if (!fb->app_pixels_direct) free(fb->app_pixels);
         fb->app_pixels = NULL;
+        fb->app_pixels_direct = false;
         memset(&fb->app_dsc, 0, sizeof(fb->app_dsc));
         fb->app_current = NULL;
         fb->app_active = false;
@@ -726,6 +907,7 @@ static bool fb_bg_resume(thyme_fbdev_t *fb, int slot)
         thyme_ui_hide_app_placeholder(fb->ui);
         thyme_ui_set_active_fullscreen(fb->ui, fb->app_current->name,
                                        fb->app_fullscreen);
+        fb_app_keyboard_sync(fb);
     }
     fb_recent_push(fb, fb->app_current);
     return true;
@@ -737,8 +919,16 @@ static bool fb_app_begin(thyme_fbdev_t *fb, const thyme_app_t *app)
     int x = 0, y = 0, w = 0, h = 0;
     fb_app_geometry(fb, app->fullscreen, &x, &y, &w, &h);
     size_t bytes = (size_t)w * (size_t)h * 2U;
-    uint8_t *pixels = calloc(1, bytes);
-    if (!pixels) return false;
+    bool direct_pixels = false;
+    uint8_t *pixels = NULL;
+    if (app->android_app) {
+        pixels = thyme_xhandoff_direct_pixels(fb->xh);
+        if (!pixels) return false;
+        direct_pixels = true;
+    } else {
+        pixels = calloc(1, bytes);
+        if (!pixels) return false;
+    }
     memset(&fb->app_dsc, 0, sizeof(fb->app_dsc));
     fb->app_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     fb->app_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -749,6 +939,7 @@ static bool fb_app_begin(thyme_fbdev_t *fb, const thyme_app_t *app)
     fb->app_dsc.data = pixels;
 
     fb->app_pixels = pixels;
+    fb->app_pixels_direct = direct_pixels;
     fb->app_x = x;
     fb->app_y = y;
     fb->app_w = w;
@@ -760,15 +951,19 @@ static bool fb_app_begin(thyme_fbdev_t *fb, const thyme_app_t *app)
     fb->ui_touch_inside = false;
 
     if (!fb_app_attach_image(fb)) {
-        free(pixels);
+        if (!direct_pixels) free(pixels);
         fb->app_pixels = NULL;
+        fb->app_pixels_direct = false;
         memset(&fb->app_dsc, 0, sizeof(fb->app_dsc));
         fb->app_active = false;
         fb->app_current = NULL;
         fb->app_w = fb->app_h = 0;
         return false;
     }
-    if (fb->ui) thyme_ui_set_active_fullscreen(fb->ui, app->name, app->fullscreen);
+    if (fb->ui) {
+        thyme_ui_set_active_fullscreen(fb->ui, app->name, app->fullscreen);
+        fb_app_keyboard_sync(fb);
+    }
     return true;
 }
 
@@ -783,12 +978,55 @@ static void fb_route_app_pointer(thyme_fbdev_t *fb)
     if (!fb->app_active) {
         fb->app_touch_inside = false;
         fb->ui_touch_inside = false;
+        fb->tap_down = false;
+        fb->last_tap_ms = 0;
+        return;
+    }
+    if (fb->overlay_active && fb->overlay) {
+        if (fb->ptr_pressed && !fb->tap_down) fb->tap_down = true;
+        if (fb->ptr_pressed) {
+            if (!fb->app_touch_inside && !fb->ui_touch_inside) {
+                if (fb->ui && thyme_ui_app_touch_claimed(fb->ui, fb->ptr_x, fb->ptr_y)) {
+                    fb->ui_touch_inside = true;
+                } else {
+                    fb->app_touch_inside = true;
+                }
+            }
+            if (fb->app_touch_inside && !fb->ui_touch_inside) {
+                thyme_media_overlay_pointer(fb->overlay, fb->ptr_x, fb->ptr_y, true);
+            }
+        } else {
+            bool was_app_touch = fb->app_touch_inside && !fb->ui_touch_inside;
+            if (was_app_touch) {
+                thyme_media_overlay_pointer(fb->overlay, fb->ptr_x, fb->ptr_y, false);
+            }
+            if (fb->tap_down && was_app_touch) {
+                uint64_t now = monotonic_ms();
+                int dx = fb->ptr_x - fb->last_tap_x;
+                int dy = fb->ptr_y - fb->last_tap_y;
+                if (dx < 0) dx = -dx;
+                if (dy < 0) dy = -dy;
+                if (fb->last_tap_ms > 0 && now - fb->last_tap_ms <= 400U &&
+                    dx <= 40 && dy <= 40) {
+                    fb->last_tap_ms = 0;
+                    fb->chrome_overlay_until_ms = now + 3000U;
+                } else {
+                    fb->last_tap_ms = now;
+                    fb->last_tap_x = fb->ptr_x;
+                    fb->last_tap_y = fb->ptr_y;
+                }
+            }
+            fb->tap_down = false;
+            fb->app_touch_inside = false;
+            fb->ui_touch_inside = false;
+        }
         return;
     }
     bool inside = fb->ptr_x >= fb->app_x &&
                   fb->ptr_x < fb->app_x + fb->app_w &&
                   fb->ptr_y >= fb->app_y &&
                   fb->ptr_y < fb->app_y + fb->app_h;
+    if (fb->ptr_pressed && !fb->tap_down) fb->tap_down = true;
     if (fb->ptr_pressed) {
         if (!fb->app_touch_inside && !fb->ui_touch_inside) {
             if (fb->ui && thyme_ui_app_touch_claimed(fb->ui, fb->ptr_x, fb->ptr_y)) {
@@ -807,6 +1045,7 @@ static void fb_route_app_pointer(thyme_fbdev_t *fb)
             thyme_xhandoff_pointer(fb->xh, lx, ly, true);
         }
     } else {
+        bool was_app_touch = fb->app_touch_inside;
         if (fb->app_touch_inside && fb->xh) {
             int lx = fb->ptr_x - fb->app_x;
             int ly = fb->ptr_y - fb->app_y;
@@ -816,6 +1055,23 @@ static void fb_route_app_pointer(thyme_fbdev_t *fb)
             if (ly >= fb->app_h) ly = fb->app_h - 1;
             thyme_xhandoff_pointer(fb->xh, lx, ly, false);
         }
+        if (fb->tap_down && was_app_touch && fb->app_fullscreen) {
+            uint64_t now = monotonic_ms();
+            int dx = fb->ptr_x - fb->last_tap_x;
+            int dy = fb->ptr_y - fb->last_tap_y;
+            if (dx < 0) dx = -dx;
+            if (dy < 0) dy = -dy;
+            if (fb->last_tap_ms > 0 && now - fb->last_tap_ms <= 400U &&
+                dx <= 40 && dy <= 40) {
+                fb->last_tap_ms = 0;
+                fb->chrome_overlay_until_ms = now + 3000U;
+            } else {
+                fb->last_tap_ms = now;
+                fb->last_tap_x = fb->ptr_x;
+                fb->last_tap_y = fb->ptr_y;
+            }
+        }
+        fb->tap_down = false;
         fb->app_touch_inside = false;
         fb->ui_touch_inside = false;
     }
@@ -912,6 +1168,9 @@ static bool fb_start_handoff_for(thyme_fbdev_t *fb, const thyme_app_t *app,
         cfg.server_cmd = fb->xserver_cmd[0] ? fb->xserver_cmd : NULL;
         cfg.width = w;
         cfg.height = h;
+        cfg.screen_width = fb->width;
+        cfg.screen_height = fb->height;
+        cfg.direct = app && app->android_app;
         /* Xvfb on slow ARMv6 hardware can take several seconds to initialise;
          * the first XOpenDisplay() probe may also block until the socket is
          * ready and then return NULL, so allow ample headroom. */
@@ -1129,6 +1388,7 @@ thyme_fbdev_t *thyme_fbdev_create(const thyme_theme_t *theme,
     thyme_fbdev_t *fb = calloc(1, sizeof(*fb));
     if (!fb) return NULL;
     fb->theme = theme;
+    fb->overlay = thyme_media_overlay_create();
     fb->touch_fd = -1;
     fb->keypad_fd = -1;
     fb->power_fd = -1;
@@ -1298,8 +1558,10 @@ void thyme_fbdev_run(thyme_fbdev_t *fb)
         }
 
         fb_input_poll(fb);
+        fb_overlay_poll(fb, monotonic_ms());
         fb_route_app_pointer(fb);
         fb_process_keys(fb);
+        fb_tick_home_hold(fb);
         fb_process_theme_switch(fb);
         if (!fb->running || g_fb_stop_requested) break;
 
@@ -1311,6 +1573,27 @@ void thyme_fbdev_run(thyme_fbdev_t *fb)
             } else if (changed) {
                 fb_app_present(fb);
             }
+        }
+        if (fb->xh && !fb->overlay_active) {
+            bool kb_wanted = false;
+            if (thyme_xhandoff_take_keyboard_request(fb->xh, &kb_wanted) && fb->ui)
+                thyme_ui_app_keyboard(fb->ui, kb_wanted);
+        }
+        {
+            bool fullscreen_now = fb->overlay_active ||
+                (fb->app_active && fb->xh && fb->app_fullscreen);
+            bool show = fullscreen_now && now < fb->chrome_overlay_until_ms;
+            if (show != fb->chrome_overlay_visible) {
+                fb->chrome_overlay_visible = show;
+                if (fb->ui && fullscreen_now)
+                    thyme_ui_set_fullscreen_chrome(fb->ui, show);
+            }
+        }
+
+        if (g_thymewm_reload_apps && !fb->app_active && !fb->xh &&
+            !fb->handoff_pending) {
+            g_thymewm_reload_apps = 0;
+            if (fb->apps_reload_cb) fb->apps_reload_cb(fb->apps_reload_ud);
         }
 
         uint32_t idle = lv_timer_handler();
@@ -1331,6 +1614,13 @@ void thyme_fbdev_run(thyme_fbdev_t *fb)
         if (idle == LV_NO_TIMER_READY) timeout = 1000;
         else timeout = (idle > 1000U) ? 1000 : (int)idle;
         if (fb->app_active && timeout > 40) timeout = 40;
+        if (fb->home_key_down && !fb->home_key_triggered) {
+            uint64_t now = monotonic_ms();
+            uint64_t left = fb->home_key_deadline_ms > now ?
+                            fb->home_key_deadline_ms - now : 0;
+            if (left < (uint64_t)(timeout < 0 ? 1000 : timeout))
+                timeout = (int)left;
+        }
         int rc = poll(pfds, sizeof(pfds) / sizeof(pfds[0]), timeout);
         if (rc < 0 && errno != EINTR) {
             THYME_LOG_ERR("fbdev: poll failed: %s", strerror(errno));
@@ -1349,6 +1639,11 @@ void thyme_fbdev_destroy(thyme_fbdev_t *fb)
 {
     if (!fb) return;
     fb->running = false;
+    fb_overlay_ui_close(fb, false);
+    if (fb->overlay) {
+        thyme_media_overlay_destroy(fb->overlay);
+        fb->overlay = NULL;
+    }
     if (fb->orient) {
         thyme_orient_destroy(fb->orient);
         fb->orient = NULL;
@@ -1373,7 +1668,7 @@ void thyme_fbdev_destroy(thyme_fbdev_t *fb)
         lv_deinit();
         fb->lv_ready = false;
     }
-    free(fb->app_pixels);
+    if (!fb->app_pixels_direct) free(fb->app_pixels);
     fb->app_pixels = NULL;
     free(fb);
 }
@@ -1394,6 +1689,15 @@ void thyme_fbdev_set_rotation_handler(thyme_fbdev_t *fb,
     if (!fb) return;
     fb->rotation_cb = cb;
     fb->rotation_ud = userdata;
+}
+
+void thyme_fbdev_set_apps_reload_handler(thyme_fbdev_t *fb,
+                                         thyme_fbdev_apps_reload_fn cb,
+                                         void *userdata)
+{
+    if (!fb) return;
+    fb->apps_reload_cb = cb;
+    fb->apps_reload_ud = userdata;
 }
 
 void thyme_fbdev_queue_theme_switch(thyme_fbdev_t *fb, const char *theme_dir)
@@ -1420,7 +1724,7 @@ void thyme_fbdev_open_app(thyme_fbdev_t *fb, const thyme_app_t *app)
 
 void thyme_fbdev_app_key(thyme_fbdev_t *fb, thyme_ui_key_t key, const char *text)
 {
-    if (!fb || !fb->xh) return;
+    if (!fb || !fb->xh || fb->overlay_active) return;
     switch (key) {
     case THYME_UI_KEY_TEXT:
         if (text) thyme_xhandoff_text(fb->xh, text);
@@ -1450,6 +1754,18 @@ void thyme_fbdev_app_key(thyme_fbdev_t *fb, thyme_ui_key_t key, const char *text
     }
 }
 
+void thyme_fbdev_app_menu(thyme_fbdev_t *fb)
+{
+    if (!fb || !fb->app_active) return;
+    if (fb->overlay_active && fb->overlay) {
+        thyme_media_overlay_key(fb->overlay, KEY_MENU, true);
+        thyme_media_overlay_key(fb->overlay, KEY_MENU, false);
+        return;
+    }
+    if (!fb->xh) return;
+    thyme_xhandoff_app_menu(fb->xh);
+}
+
 static void fb_recent_remove(thyme_fbdev_t *fb, const thyme_app_t *app)
 {
     if (!fb || !app) return;
@@ -1475,6 +1791,10 @@ void thyme_fbdev_back(thyme_fbdev_t *fb)
     if (!fb) return;
     if (fb->recents_open) {
         thyme_fbdev_close_recents(fb);
+        return;
+    }
+    if (fb->overlay_active && fb->overlay) {
+        thyme_media_overlay_request_close(fb->overlay);
         return;
     }
     if (fb->app_active || fb->xh || fb->handoff_pending) {

@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <sys/reboot.h>
+#include <signal.h>
 
 #include "apps.h"
 #include "fbdev.h"
@@ -16,6 +17,14 @@
 #include "theme.h"
 #include "ui.h"
 #include "wm.h"
+
+volatile sig_atomic_t g_thymewm_reload_apps = 0;
+
+static void on_reload_signal(int sig)
+{
+    (void)sig;
+    g_thymewm_reload_apps = 1;
+}
 
 static void print_usage(FILE *out, const char *argv0)
 {
@@ -359,6 +368,14 @@ static void on_app_key(void *userdata, thyme_ui_key_t key, const char *text)
         thyme_fbdev_app_key(c->fb, key, text);
 }
 
+static void on_menu(void *userdata)
+{
+    app_ctx_t *c = userdata;
+    if (!c) return;
+    if (c->fb_mode && c->fb) thyme_fbdev_app_menu(c->fb);
+    else if (c->wm) thyme_wm_app_menu(c->wm);
+}
+
 static void on_set_virtual_nav(void *userdata, bool enabled)
 {
     app_ctx_t *c = userdata;
@@ -452,6 +469,7 @@ static void fill_actions(thyme_ui_actions_t *actions, app_ctx_t *c)
     actions->set_virtual_nav = on_set_virtual_nav;
     actions->has_hardware_keyboard = on_has_hardware_keyboard;
     actions->app_key = on_app_key;
+    actions->menu = on_menu;
     actions->app_set_fullscreen = on_app_set_fullscreen;
     actions->app_create_desktop = on_app_create_desktop;
     actions->power_off = on_power_off;
@@ -510,6 +528,36 @@ static void apply_rotation_update(void *userdata, int rotation_deg)
     }
     thyme_fbdev_attach_ui(c->fb, c->ui);
     THYME_LOG_INFO("rebuilt shell for rotation %d", rotation_deg);
+}
+
+static void apply_apps_reload(void *userdata)
+{
+    app_ctx_t *c = userdata;
+    char err[512];
+    if (!c) return;
+    thyme_apps_t next;
+    memset(&next, 0, sizeof(next));
+    if (!thyme_apps_load_full(c->apps_path, &next, err, sizeof(err))) {
+        THYME_LOG_WARN("app reload failed: %s", err);
+        return;
+    }
+    thyme_apps_load_modes(&next);
+    c->apps = next;
+    if (!c->ui) return;
+    thyme_ui_destroy(c->ui);
+    c->ui = NULL;
+    thyme_ui_actions_t actions;
+    fill_actions(&actions, c);
+    c->ui = thyme_ui_create(&c->theme, &c->apps, &actions);
+    if (!c->ui) {
+        THYME_LOG_ERR("cannot rebuild LVGL shell after app reload");
+        if (c->fb_mode) thyme_fbdev_request_stop(c->fb);
+        else thyme_wm_request_stop(c->wm);
+        return;
+    }
+    if (c->fb_mode) thyme_fbdev_attach_ui(c->fb, c->ui);
+    else thyme_wm_attach_ui(c->wm, c->ui);
+    THYME_LOG_INFO("reloaded app catalogue (%d apps)", c->apps.count);
 }
 
 int main(int argc, char **argv)
@@ -680,6 +728,8 @@ int main(int argc, char **argv)
         if (!ctx.fb) return 1;
         thyme_fbdev_set_theme_switch_handler(ctx.fb, apply_theme_switch, &ctx);
         thyme_fbdev_set_rotation_handler(ctx.fb, apply_rotation_update, &ctx);
+        thyme_fbdev_set_apps_reload_handler(ctx.fb, apply_apps_reload, &ctx);
+        signal(SIGHUP, on_reload_signal);
 
         thyme_ui_actions_t actions;
         fill_actions(&actions, &ctx);
@@ -691,6 +741,19 @@ int main(int argc, char **argv)
             return 1;
         }
         thyme_fbdev_attach_ui(ctx.fb, ctx.ui);
+        {
+            const char *start_id = getenv("THYMEWM_START_APP");
+            if (start_id && start_id[0]) {
+                for (int i = 0; i < ctx.apps.count; i++) {
+                    if (strcmp(ctx.apps.apps[i].id, start_id) == 0) {
+                        THYME_LOG_INFO("fbdev: starting app '%s' from THYMEWM_START_APP",
+                                       ctx.apps.apps[i].name);
+                        thyme_fbdev_open_app(ctx.fb, &ctx.apps.apps[i]);
+                        break;
+                    }
+                }
+            }
+        }
         thyme_fbdev_run(ctx.fb);
 
         THYME_LOG_INFO("shutting down");
@@ -712,6 +775,8 @@ int main(int argc, char **argv)
     ctx.wm = thyme_wm_create(&ctx.theme, display_arg);
     if (!ctx.wm) return 1;
     thyme_wm_set_theme_switch_handler(ctx.wm, apply_theme_switch, &ctx);
+    thyme_wm_set_apps_reload_handler(ctx.wm, apply_apps_reload, &ctx);
+    signal(SIGHUP, on_reload_signal);
 
     thyme_ui_actions_t actions;
     fill_actions(&actions, &ctx);

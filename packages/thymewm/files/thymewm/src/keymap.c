@@ -93,7 +93,7 @@ const char *thyme_action_name(int action)
     switch (action) {
     case THYME_ACTION_HOME: return "Home";
     case THYME_ACTION_BACK: return "Back";
-    case THYME_ACTION_MENU: return "Menu / Recents";
+    case THYME_ACTION_MENU: return "Menu";
     case THYME_ACTION_VOLUME_UP: return "Volume Up";
     case THYME_ACTION_VOLUME_DOWN: return "Volume Down";
     case THYME_ACTION_MUTE: return "Mute";
@@ -196,6 +196,8 @@ void thyme_settings_defaults(thyme_settings_t *s)
     s->virtual_nav = false;
     s->wifi = false;
     s->bluetooth = false;
+    s->wifi_configured = false;
+    s->bluetooth_configured = false;
     s->volume = -1;
     s->brightness = -1;
 }
@@ -229,8 +231,10 @@ bool thyme_settings_load(thyme_settings_t *s)
             s->virtual_nav = parse_on(val);
         } else if (strcmp(key, "wifi") == 0) {
             s->wifi = parse_on(val);
+            s->wifi_configured = true;
         } else if (strcmp(key, "bluetooth") == 0) {
             s->bluetooth = parse_on(val);
+            s->bluetooth_configured = true;
         } else if (strcmp(key, "ldm") == 0) {
             s->ldm = parse_on(val);
         } else if (strcmp(key, "wallpaper") == 0) {

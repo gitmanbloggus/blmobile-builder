@@ -48,8 +48,8 @@ side cards in the carousel.
     fullscreen), `WM_STATE`, `WM_CHANGE_STATE` iconify, `_NET_CLOSE_WINDOW`,
     `WM_DELETE_WINDOW`, title updates.
   - **Recent tasks**: in direct-fb mode Home/Back backgrounds X11 apps instead of killing them; up to four background apps keep their X server/process alive, recents shows their live surface, and tapping a card resumes the running app (oldest background task is evicted when full). Remove individual entries via `close_task`, or Remove all to terminate them; in X11 mode it is the live client MRU list below. Opens on **holding the mapped Home button** (450 ms),
-    the **mapped Menu / Recents button**, or the virtual Recents button when
-    enabled. Back / second Menu closes it and restores the previous app; card
+    or the virtual Recents button when enabled. Back closes it and restores
+    the previous app; card
     tap switches apps (rows use the ICS layout: large app name on the left and
     a wide screenshot card on the right); **Remove all** closes all managed
     apps. Cards carry a real downscaled RGB565 screenshot captured when
@@ -103,7 +103,7 @@ side cards in the carousel.
     and volume controls as quick settings), **Wallpaper**, **Hardware
     buttons**, **Navigation** (virtual bar), **Apps** (per-app window mode)
     and **Device info**; maps the Backflip's
-    physical/capacitive buttons to **Home**, **Back**, **Menu / Recents**,
+    physical/capacitive buttons to **Home**, **Back**, **Menu**,
     **Volume Up**, **Volume Down**, **Mute** and **Power**. Capture records the
     **raw X11 keycode**
     (`Linux evdev code + 8`), not a keysym, so buttons work even where Xorg
@@ -179,12 +179,13 @@ side cards in the carousel.
     key label and a Press/Cancel button (tap Press, then press a phone button;
     Esc cancels), Reset buttons to defaults, Done, and the Virtual navigation
     bar On/Off toggle.
-  - **Virtual navigation bar** (opt-in): three bottom buttons — Back, Home
-    (short press = home, long press = recents), Recents — styled by the theme's
-    `nav_bar` block (`nav_back`, `nav_home`, `nav_recent` images or glyph
-    fallbacks). When enabled it is the topmost LVGL layer and its height is
-    reserved by the launcher, drawer, dock, overlays, client work area and
-    shaped X overlay.
+  - **Virtual navigation bar** (opt-in): bottom buttons Back, Home (short
+    press = home, long press = recents) and Recents on phones; tablets
+    (at least 480 px in both dimensions) also get a virtual Menu button
+    between Home and Recents. Styled by the theme's `nav_bar` block
+    (`nav_back`, `nav_home`, `nav_recent` images or glyph fallbacks). When
+    enabled it is the topmost LVGL layer and its height is reserved by the
+    launcher, drawer, dock, overlays, client work area and shaped X overlay.
   - **Home widgets** (`widgets` in `theme.json`): analog **Crazy Clock** (APK
     dial, LVGL-drawn hour/minute/second hands, updates every second) and an
     opt-in **Search** bar (physical-keyboard filtering over the app catalogue;
@@ -378,14 +379,15 @@ cmake --install build --prefix /usr
 | Tap an app / dock quick app | Launch it |
 | Mapped Home (short) or virtual Home | Go to launcher |
 | Hold mapped Home ≥450 ms, or hold dock Home | Open recent tasks |
-| Mapped Menu / Recents or virtual Recents | Toggle recent tasks |
+| Mapped Menu | Send Menu to the active app |
+| Virtual Recents (or tablet virtual Menu) | Toggle recent tasks / open app menu |
 | Mapped Back or virtual Back | Close picker → search → settings → drawer → recents (restore app) → home |
 | Alt+Tab | Cycle managed apps (closes recents) |
 | Dock centre All Apps | Toggle app drawer from launcher; from an app, go home |
 | Drawer Themes / Settings cells | Open the ThymeWM Themes carousel / Settings app |
 | Settings: category row | Open that page (Wireless, Sound & display, Hardware buttons, Navigation, Apps, Device info); Back returns to the hub |
-| Settings: Press then a phone button | Capture that button's raw X keycode for Home, Back, Menu / Recents, Volume Up/Down, Mute or Power (Esc cancels) |
-| Settings: Virtual navigation bar | Toggle the bottom Back / Home / Recents bar (default Off) |
+| Settings: Press then a phone button | Capture that button's raw X keycode for Home, Back, Menu, Volume Up/Down, Mute or Power (Esc cancels) |
+| Settings: Virtual navigation bar | Toggle the bottom Back / Home / Recents bar (plus Menu on tablets; default Off) |
 | Settings: Reset buttons | Restore default keycodes 110 / 166 / 147 |
 | Carousel: tap side cards, Left/Right | Browse themes (when 2+ are installed) |
 | Carousel: tap centre card, Return | Apply selected theme |

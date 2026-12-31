@@ -248,6 +248,80 @@ static int run_detached(char *const argv[])
 	return 0;
 }
 
+static int run_capture(char *const argv[], char *out, size_t cap)
+{
+	int fds[2];
+	if (cap > 0) out[0] = '\0';
+	if (pipe(fds) != 0) return -1;
+	pid_t p = fork();
+	if (p < 0) {
+		close(fds[0]); close(fds[1]);
+		return -1;
+	}
+	if (p == 0) {
+		setsid();
+		int dn = open("/dev/null", O_RDONLY);
+		if (dn >= 0) { dup2(dn, STDIN_FILENO); close(dn); }
+		dup2(fds[1], STDOUT_FILENO);
+		dup2(fds[1], STDERR_FILENO);
+		close(fds[0]); close(fds[1]);
+		execv(argv[0], argv);
+		_exit(127);
+	}
+	close(fds[1]);
+	size_t used = 0;
+	ssize_t n;
+	while ((n = read(fds[0], out + used, cap - 1 - used)) > 0) {
+		used += (size_t)n;
+		if (used >= cap - 1) break;
+	}
+	out[used] = '\0';
+	close(fds[0]);
+	int st = 0;
+	while (waitpid(p, &st, 0) < 0 && errno == EINTR) {}
+	if (WIFEXITED(st) && WEXITSTATUS(st) == 0) return 0;
+	return -1;
+}
+
+static const char *find_apk_installer(void)
+{
+	static const char *const paths[] = {
+		"/opt/dalvik/apk-install",
+		"/usr/bin/apk-install",
+		"/usr/local/bin/apk-install",
+		"/opt/dalvik/tools/apk-install"
+	};
+	for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++)
+		if (access(paths[i], X_OK) == 0) return paths[i];
+	return NULL;
+}
+
+static void install_apk_file(App *a, const char *path)
+{
+	const char *inst = find_apk_installer();
+	if (!inst) {
+		snprintf(a->msg, sizeof a->msg, "APK installer not found");
+		a->need_redraw = 1;
+		return;
+	}
+	char *av[] = { (char *)inst, (char *)path, NULL };
+	char out[512];
+	int rc = run_capture(av, out, sizeof out);
+	if (rc == 0) {
+		char *line = strstr(out, "Installed ");
+		char *nl = line ? strchr(line, '\n') : NULL;
+		if (nl) *nl = '\0';
+		snprintf(a->msg, sizeof a->msg, "%.100s",
+			 line ? line : "APK installed");
+	} else {
+		char *nl = strchr(out, '\n');
+		if (nl) *nl = '\0';
+		snprintf(a->msg, sizeof a->msg, "Install failed: %.80s",
+			 out[0] ? out : "error");
+	}
+	a->need_redraw = 1;
+}
+
 static void open_entry(App *a, int idx)
 {
 	Entry *e;
@@ -259,6 +333,10 @@ static void open_entry(App *a, int idx)
 	path = e->path;
 	if (e->is_dir) {
 		go_dir(a, path);
+		return;
+	}
+	if (has_ext(e->name, ".apk")) {
+		install_apk_file(a, path);
 		return;
 	}
 

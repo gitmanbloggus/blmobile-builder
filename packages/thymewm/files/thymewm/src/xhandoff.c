@@ -15,6 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -22,6 +24,7 @@
 #include <xcb/xcb.h>
 #include <xcb/xtest.h>
 
+#include "direct_surface.h"
 #include "log.h"
 
 #define XH_DEFAULT_SERVER_CMD \
@@ -55,6 +58,15 @@ struct thyme_xhandoff {
     int last_ptr_y;
     bool last_ptr_down;
     bool last_ptr_valid;
+
+    bool direct;
+    char direct_path[128];
+    int direct_fd;
+    uint8_t *direct_map;
+    size_t direct_size;
+    thyme_surf_header_t *direct_hdr;
+    uint32_t direct_last_frame;
+    uint32_t direct_last_kb_seq;
 };
 
 static uint64_t xh_now_ms(void)
@@ -134,7 +146,9 @@ static void xh_apply_target_keymap(thyme_xhandoff_t *xh)
     }
 }
 
-static pid_t xh_spawn_app(const thyme_app_t *app, const char *display)
+static pid_t xh_spawn_app(const thyme_app_t *app, const char *display,
+                          const char *direct_path, int direct_w, int direct_h,
+                          int screen_w, int screen_h)
 {
     if (!app || app->argc < 1) return -1;
     pid_t pid = fork();
@@ -146,7 +160,23 @@ static pid_t xh_spawn_app(const thyme_app_t *app, const char *display)
             dup2(devnull, STDIN_FILENO);
             if (devnull > STDERR_FILENO) close(devnull);
         }
-        setenv("DISPLAY", display, 1);
+        if (direct_path && direct_path[0]) {
+            setenv("THYMEWM_SURFACE_PATH", direct_path, 1);
+            char num[24];
+            snprintf(num, sizeof(num), "%d", direct_w);
+            setenv("THYMEWM_SURFACE_W", num, 1);
+            snprintf(num, sizeof(num), "%d", direct_h);
+            setenv("THYMEWM_SURFACE_H", num, 1);
+            if (screen_w > 0 && screen_h > 0) {
+                snprintf(num, sizeof(num), "%d", screen_w);
+                setenv("THYMEWM_SCREEN_WIDTH", num, 1);
+                snprintf(num, sizeof(num), "%d", screen_h);
+                setenv("THYMEWM_SCREEN_HEIGHT", num, 1);
+            }
+            unsetenv("DISPLAY");
+        } else {
+            setenv("DISPLAY", display, 1);
+        }
         char *argv[THYME_APP_EXEC_MAX + 1];
         for (int i = 0; i < app->argc && i < THYME_APP_EXEC_MAX; i++) {
             argv[i] = (char *)app->exec[i];
@@ -456,6 +486,69 @@ static void xh_capture(thyme_xhandoff_t *xh, uint8_t *out, bool *changed)
     }
 }
 
+static void xh_fake_input(thyme_xhandoff_t *xh, uint8_t type, uint8_t detail,
+                          int x, int y);
+
+static bool xh_direct_push(thyme_xhandoff_t *xh, uint32_t type,
+                           int x, int y, int key, int down)
+{
+    if (!xh || !xh->direct || !xh->direct_hdr) return false;
+    thyme_surf_header_t *h = xh->direct_hdr;
+    uint32_t head = h->in_head;
+    uint32_t tail = h->in_tail;
+    if (head - tail >= THYME_SURFACE_RING) return false;
+    thyme_surf_event_t *ev = &h->in_ring[head % THYME_SURFACE_RING];
+    ev->type = type;
+    ev->x = x;
+    ev->y = y;
+    ev->key = key;
+    ev->down = down;
+    __sync_synchronize();
+    h->in_head = head + 1;
+    __sync_synchronize();
+    return true;
+}
+
+uint8_t *thyme_xhandoff_direct_pixels(thyme_xhandoff_t *xh)
+{
+    if (!xh || !xh->direct || !xh->direct_map) return NULL;
+    return xh->direct_map + THYME_SURFACE_PIXELS_OFFSET;
+}
+
+bool thyme_xhandoff_keyboard_wanted(const thyme_xhandoff_t *xh, bool *wanted)
+{
+    if (!xh || !xh->direct || !xh->direct_hdr) return false;
+    __sync_synchronize();
+    if (wanted) *wanted = xh->direct_hdr->kb_wanted != 0;
+    return true;
+}
+
+bool thyme_xhandoff_take_keyboard_request(thyme_xhandoff_t *xh, bool *wanted)
+{
+    if (!xh || !xh->direct || !xh->direct_hdr) return false;
+    thyme_surf_header_t *h = xh->direct_hdr;
+    uint32_t seq = h->kb_seq;
+    if (seq == xh->direct_last_kb_seq) return false;
+    xh->direct_last_kb_seq = seq;
+    if (wanted) *wanted = h->kb_wanted != 0;
+    return true;
+}
+
+void thyme_xhandoff_app_menu(thyme_xhandoff_t *xh)
+{
+    if (!xh || !xh->running) return;
+    if (xh->direct) {
+        xh_direct_push(xh, THYME_SURF_EV_KEY_DOWN, 0, 0, 139, 1);
+        xh_direct_push(xh, THYME_SURF_EV_KEY_UP, 0, 0, 139, 0);
+        return;
+    }
+    if (!xh->dpy) return;
+    KeyCode kc = XKeysymToKeycode(xh->dpy, XK_Menu);
+    if (!kc) return;
+    xh_fake_input(xh, XCB_KEY_PRESS, (uint8_t)kc, 0, 0);
+    xh_fake_input(xh, XCB_KEY_RELEASE, (uint8_t)kc, 0, 0);
+}
+
 thyme_xhandoff_t *thyme_xhandoff_start(const thyme_xhandoff_config_t *cfg,
                                        char *err, size_t err_size)
 {
@@ -472,6 +565,59 @@ thyme_xhandoff_t *thyme_xhandoff_start(const thyme_xhandoff_config_t *cfg,
     xh->height = cfg->height;
     xh_parse_display(cfg->display_name, xh->display_name, sizeof(xh->display_name),
                      xh->display_num, sizeof(xh->display_num));
+
+    if (cfg->direct) {
+        static unsigned direct_seq;
+        snprintf(xh->direct_path, sizeof(xh->direct_path),
+                 "/tmp/thymewm-surface-%d-%u.shm", (int)getpid(), ++direct_seq);
+        xh->direct = true;
+        xh->direct_size = THYME_SURFACE_PIXELS_OFFSET +
+                          (size_t)xh->width * (size_t)xh->height * 2U;
+        xh->direct_fd = open(xh->direct_path, O_CREAT | O_RDWR | O_TRUNC, 0600);
+        if (xh->direct_fd < 0 ||
+            ftruncate(xh->direct_fd, (off_t)xh->direct_size) != 0) {
+            xh_fail(err, err_size, "cannot create direct surface: %s", strerror(errno));
+            if (xh->direct_fd >= 0) close(xh->direct_fd);
+            unlink(xh->direct_path);
+            free(xh);
+            return NULL;
+        }
+        xh->direct_map = mmap(NULL, xh->direct_size, PROT_READ | PROT_WRITE,
+                              MAP_SHARED, xh->direct_fd, 0);
+        if (xh->direct_map == MAP_FAILED) {
+            xh_fail(err, err_size, "cannot mmap direct surface: %s", strerror(errno));
+            close(xh->direct_fd);
+            unlink(xh->direct_path);
+            free(xh);
+            return NULL;
+        }
+        memset(xh->direct_map, 0, xh->direct_size);
+        xh->direct_hdr = (thyme_surf_header_t *)xh->direct_map;
+        xh->direct_hdr->magic = THYME_SURFACE_MAGIC;
+        xh->direct_hdr->version = THYME_SURFACE_VERSION;
+        xh->direct_hdr->width = (uint32_t)xh->width;
+        xh->direct_hdr->height = (uint32_t)xh->height;
+        xh->direct_hdr->stride = (uint32_t)(xh->width * 2);
+        xh->direct_hdr->format = THYME_SURFACE_FORMAT_RGB565;
+        __sync_synchronize();
+        xh->app_pid = xh_spawn_app(cfg->app, NULL, xh->direct_path,
+                                   xh->width, xh->height,
+                                   cfg->screen_width, cfg->screen_height);
+        xh->direct_hdr->owner_pid = (uint32_t)xh->app_pid;
+        if (xh->app_pid < 0) {
+            xh_fail(err, err_size, "cannot fork app '%s': %s",
+                    cfg->app->name, strerror(errno));
+            munmap(xh->direct_map, xh->direct_size);
+            close(xh->direct_fd);
+            unlink(xh->direct_path);
+            free(xh);
+            return NULL;
+        }
+        xh->running = true;
+        THYME_LOG_INFO("direct: launched '%s' surface %dx%d %s",
+                       cfg->app->name, xh->width, xh->height, xh->direct_path);
+        return xh;
+    }
 
     if (xh_display_in_use(xh->display_name)) {
         xh_fail(err, err_size, "X display %s is already active", xh->display_name);
@@ -548,7 +694,7 @@ thyme_xhandoff_t *thyme_xhandoff_start(const thyme_xhandoff_config_t *cfg,
     xh->xroot = xs ? xs->root : 0;
 
     xh_apply_target_keymap(xh);
-    xh->app_pid = xh_spawn_app(cfg->app, xh->display_name);
+    xh->app_pid = xh_spawn_app(cfg->app, xh->display_name, NULL, 0, 0, 0, 0);
     if (xh->app_pid < 0) {
         xh_fail(err, err_size, "cannot fork app '%s': %s",
                 cfg->app->name, strerror(errno));
@@ -576,6 +722,23 @@ bool thyme_xhandoff_tick(thyme_xhandoff_t *xh, uint8_t *rgb565_out, bool *change
     if (changed) *changed = false;
     if (!xh || !xh->running) return false;
 
+    if (xh->direct) {
+        if (xh_child_exit(&xh->app_pid, &xh->app_exited))
+            xh->app_exited = true;
+        if (xh->app_exited) {
+            xh->running = false;
+            return false;
+        }
+        if (xh->direct_hdr) {
+            __sync_synchronize();
+            uint32_t seq = xh->direct_hdr->frame_seq;
+            if (seq != xh->direct_last_frame) {
+                xh->direct_last_frame = seq;
+                if (changed) *changed = true;
+            }
+        }
+        return xh->running;
+    }
     if (!xh->app_exited) {
         if (xh_child_exit(&xh->app_pid, &xh->app_exited)) {
             xh->app_exited = true;
@@ -623,6 +786,20 @@ void thyme_xhandoff_pointer(thyme_xhandoff_t *xh, int x, int y, bool down)
                  y != xh->last_ptr_y;
     bool pressed_changed = !xh->last_ptr_valid || down != xh->last_ptr_down;
     if (!moved && !pressed_changed) return;
+    if (xh->direct) {
+        if (moved) {
+            xh_direct_push(xh, THYME_SURF_EV_PTR_MOVE, x, y, 0, down ? 1 : 0);
+            xh->last_ptr_x = x;
+            xh->last_ptr_y = y;
+        }
+        if (pressed_changed) {
+            xh_direct_push(xh, down ? THYME_SURF_EV_PTR_DOWN : THYME_SURF_EV_PTR_UP,
+                           x, y, 0, down ? 1 : 0);
+            xh->last_ptr_down = down;
+        }
+        xh->last_ptr_valid = true;
+        return;
+    }
     if (moved) {
         xh_fake_input(xh, XCB_MOTION_NOTIFY, 0, x, y);
         xh->last_ptr_x = x;
@@ -639,6 +816,11 @@ void thyme_xhandoff_pointer(thyme_xhandoff_t *xh, int x, int y, bool down)
 void thyme_xhandoff_key(thyme_xhandoff_t *xh, int linux_code, bool down)
 {
     if (!xh || !xh->running || linux_code <= 0) return;
+    if (xh->direct) {
+        xh_direct_push(xh, down ? THYME_SURF_EV_KEY_DOWN : THYME_SURF_EV_KEY_UP,
+                       0, 0, linux_code, down ? 1 : 0);
+        return;
+    }
     int xcode = linux_code + 8;
     if (xcode < 8 || xcode > 255) return;
     xh_fake_input(xh, down ? XCB_KEY_PRESS : XCB_KEY_RELEASE,
@@ -660,7 +842,19 @@ void thyme_xhandoff_text(thyme_xhandoff_t *xh, const char *text)
     static const char base_chars[] = "`1234567890-=[]\\;',./";
     KeyCode shift_kc;
 
-    if (!xh || !xh->running || !xh->dpy || !text) return;
+    if (!xh || !xh->running || !text) return;
+    if (xh->direct) {
+        for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+            if (*p == '\n' || *p == '\r') {
+                xh_direct_push(xh, THYME_SURF_EV_KEY_DOWN, 0, 0, 28, 1);
+                xh_direct_push(xh, THYME_SURF_EV_KEY_UP, 0, 0, 28, 0);
+            } else if (*p >= 0x20 && *p <= 0x7e) {
+                xh_direct_push(xh, THYME_SURF_EV_KEY_CHAR, 0, 0, (int)*p, 1);
+            }
+        }
+        return;
+    }
+    if (!xh->dpy) return;
     shift_kc = XKeysymToKeycode(xh->dpy, XK_Shift_L);
     while (*text) {
         unsigned char c = (unsigned char)*text++;
@@ -693,7 +887,15 @@ void thyme_xhandoff_text(thyme_xhandoff_t *xh, const char *text)
 
 void thyme_xhandoff_request_close(thyme_xhandoff_t *xh)
 {
-    if (!xh || !xh->dpy || !xh->client) return;
+    if (!xh) return;
+    if (xh->direct) {
+        if (xh->direct_hdr) {
+            xh->direct_hdr->close_request = 1;
+            __sync_synchronize();
+        }
+        return;
+    }
+    if (!xh->dpy || !xh->client) return;
     XEvent ev;
     memset(&ev, 0, sizeof(ev));
     ev.xclient.type = ClientMessage;
@@ -710,17 +912,23 @@ void thyme_xhandoff_destroy(thyme_xhandoff_t *xh)
 {
     if (!xh) return;
     xh->running = false;
-    if (xh->dpy) {
+    if (xh->direct) {
+        thyme_xhandoff_request_close(xh);
+    } else if (xh->dpy) {
         thyme_xhandoff_request_close(xh);
         XSync(xh->dpy, False);
     }
-    if (xh->app_pid > 0 && xh->dpy) {
-        for (int i = 0; i < 10; i++) {
+    if (xh->app_pid > 0) {
+        for (int i = 0; i < 40; i++) {
             if (xh_child_exit(&xh->app_pid, &xh->app_exited)) break;
             usleep(10000);
         }
     }
     xh_kill_group(&xh->app_pid, true);
+    if (xh->direct_map && xh->direct_map != MAP_FAILED)
+        munmap(xh->direct_map, xh->direct_size);
+    if (xh->direct_fd > 0) close(xh->direct_fd);
+    if (xh->direct_path[0]) unlink(xh->direct_path);
     if (xh->xcb) {
         xcb_disconnect(xh->xcb);
         xh->xcb = NULL;

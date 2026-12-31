@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MediaPlayer
+Comment=Full-screen video player (double-tap for status bar)
+Exec=mediaplayer
+Icon=video-x-generic
+StartupWMClass=BlMediaPlayer
+X-ThymeWM-Fullscreen=true

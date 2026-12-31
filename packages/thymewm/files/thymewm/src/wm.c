@@ -43,6 +43,8 @@
 #include "log.h"
 #include "lvgl.h"
 
+extern volatile sig_atomic_t g_thymewm_reload_apps;
+
 #define THYME_MAX_WINDOWS 24
 #define THYME_TITLE_MAX 128
 #define THYME_INPUT_QUEUE 64
@@ -157,6 +159,8 @@ struct thyme_wm {
     char pending_theme_dir[THYME_THEME_PATH_MAX];
     thyme_theme_switch_fn theme_switch_cb;
     void *theme_switch_ud;
+    thyme_wm_apps_reload_fn apps_reload_cb;
+    void *apps_reload_ud;
 
     /* Task manager / recent apps state */
     bool recents_open;
@@ -1242,8 +1246,8 @@ static void on_key_press(thyme_wm_t *wm, const XKeyEvent *ev)
     } else if (action == THYME_ACTION_BACK) {
         thyme_wm_back(wm);
     } else if (action == THYME_ACTION_MENU) {
-        /* Mapped Menu button opens the running/recent tasks (toggles if open). */
-        toggle_recents(wm);
+        /* Physical Menu button is sent to the active app; hold Home for recents. */
+        thyme_wm_app_menu(wm);
     }
 }
 
@@ -2004,6 +2008,10 @@ void thyme_wm_run(thyme_wm_t *wm)
         }
         if (!wm->running || g_stop_requested) break;
 
+        if (g_thymewm_reload_apps) {
+            g_thymewm_reload_apps = 0;
+            if (wm->apps_reload_cb) wm->apps_reload_cb(wm->apps_reload_ud);
+        }
         wm_tick(wm);
         uint32_t idle = lv_timer_handler();
         if (wm->theme_switch_pending) continue; /* apply before sleeping in poll */
@@ -2048,6 +2056,33 @@ void thyme_wm_back(thyme_wm_t *wm)
     if (wm->ui && thyme_ui_handle_back(wm->ui)) return;
     if (wm->recents_open) close_recents(wm);
     else show_home_internal(wm, true);
+}
+
+void thyme_wm_app_menu(thyme_wm_t *wm)
+{
+    if (!wm || !wm->wm_acquired || wm->shutting_down) return;
+    if (wm->active < 0 || !wm->clients[wm->active].used) return;
+    Window w = wm->clients[wm->active].win;
+    KeyCode kc = XKeysymToKeycode(wm->dpy, XK_Menu);
+    if (!kc) return;
+    for (int press = 1; press >= 0; press--) {
+        XKeyEvent ke;
+        memset(&ke, 0, sizeof(ke));
+        ke.type = press ? KeyPress : KeyRelease;
+        ke.display = wm->dpy;
+        ke.window = w;
+        ke.root = wm->root;
+        ke.subwindow = None;
+        ke.time = CurrentTime;
+        ke.x = 0; ke.y = 0;
+        ke.x_root = 0; ke.y_root = 0;
+        ke.same_screen = True;
+        ke.keycode = kc;
+        ke.state = 0;
+        XSendEvent(wm->dpy, w, True, press ? KeyPressMask : KeyReleaseMask,
+                   (XEvent *)&ke);
+    }
+    XFlush(wm->dpy);
 }
 
 void thyme_wm_begin_key_capture(thyme_wm_t *wm, int action)
@@ -2108,6 +2143,13 @@ void thyme_wm_set_theme_switch_handler(thyme_wm_t *wm, thyme_theme_switch_fn cb,
     if (!wm) return;
     wm->theme_switch_cb = cb;
     wm->theme_switch_ud = userdata;
+}
+
+void thyme_wm_set_apps_reload_handler(thyme_wm_t *wm, thyme_wm_apps_reload_fn cb, void *userdata)
+{
+    if (!wm) return;
+    wm->apps_reload_cb = cb;
+    wm->apps_reload_ud = userdata;
 }
 
 void thyme_wm_queue_theme_switch(thyme_wm_t *wm, const char *theme_dir)

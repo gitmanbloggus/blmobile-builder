@@ -87,6 +87,8 @@ no `boot.img` is built (`CONFIG_BL_BOOT_IMG` stays unset):
 - `base`/`pagesize`/`partitions` stay truthful but unused by tooling.
 - `qemu-arm` doubles as the port template: copy the directory, edit
   `device.yml`, add defconfig(s) + a kernel ref.
+- Optional `CONFIG_BL_BOARD_QEMU_CPU` selects the emulated core (`-cpu`);
+  `qemu-arm11` uses `arm1136` for the ARMv6/ARM11 tier.
 
 ## uboot contract (Motorola Backflip)
 

@@ -1,0 +1,40 @@
+From: blmobile <blmobile@localhost>
+Subject: [PATCH] ARM: versatile: allow ARMv6 (ARM1136) CPU builds
+
+Versatile/PB currently selects CPU_ARM926T unconditionally and CPU_V6 is
+hidden for ARCH_VERSATILE.  Let a board fragment pick CPU_V6 instead so
+the same versatilepb machine can be exercised as an ARM11 target under
+QEMU (-cpu arm1136).
+
+--- a/arch/arm/mach-versatile/Kconfig
++++ b/arch/arm/mach-versatile/Kconfig
+@@ -2,7 +2,7 @@ menu "Versatile platform type"
+ 	depends on ARCH_VERSATILE
+ 
+ config ARCH_VERSATILE_PB
+ 	bool "Support Versatile/PB platform"
+-	select CPU_ARM926T
++	select CPU_ARM926T if !CPU_V6
+ 	default y
+ 	help
+ 	  Include support for the ARM(R) Versatile/PB platform.
+@@ -10,7 +10,7 @@ config ARCH_VERSATILE_PB
+ 
+ config MACH_VERSATILE_AB
+ 	bool "Support Versatile/AB platform"
+-	select CPU_ARM926T
++	select CPU_ARM926T if !CPU_V6
+ 	help
+ 	  Include support for the ARM(R) Versatile/AP platform.
+ 
+--- a/arch/arm/mm/Kconfig
++++ b/arch/arm/mm/Kconfig
+@@ -389,7 +389,7 @@ config CPU_FEROCEON_OLD_ID
+ 
+ # ARMv6
+ config CPU_V6
+-	bool "Support ARM V6 processor" if ARCH_INTEGRATOR || MACH_REALVIEW_EB || MACH_REALVIEW_PBX
++	bool "Support ARM V6 processor" if ARCH_INTEGRATOR || MACH_REALVIEW_EB || MACH_REALVIEW_PBX || ARCH_VERSATILE
+ 	select CPU_32v6
+ 	select CPU_ABRT_EV6
+ 	select CPU_PABRT_V6
